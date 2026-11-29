@@ -10,6 +10,8 @@ escribe boletos ni toca datos/real/ ni datos/papel/: su estado vive en datos/pap
 No va dentro de `ronda` ni del real.
 `futuros-papel --reiniciar [--si]` (Arreglo 209) empieza F de cero sin borrar nada (como reiniciar-papel). La corrida y
 el reinicio usan el candado datos/papel_futuros/ronda.lock.
+Arreglo 216: no se entra en un contrato que no está en TRADING o que Binance programó quitar (`bloqueos_baja`); lo
+abierto se sigue gestionando igual.
 """
 from __future__ import annotations
 
@@ -37,6 +39,7 @@ from . import tamano as T
 ENCABEZADO = "🧪 PAPEL DE FUTUROS — no es una orden"
 DUR = timedelta(hours=4)
 VELAS_MUESTRA = 6            # modo muestra / primera corrida: las velas de las últimas 24 h
+PERPETUO_MS = 4133404800000  # Arreglo 216: el deliveryDate que Binance da a los perpetuos (2100-12-25 08:00 UTC)
 
 
 def carpeta_salida(reg: Reglamento) -> Path:
@@ -54,6 +57,36 @@ def validacion_pasa(reg: Reglamento) -> bool:
 
 def _costos(reg: Reglamento) -> tuple[float, float]:
     return float(reg.costos["comision_futuros_taker_pct"]), float(reg.costos["deslizamiento_pct"]["grande"])
+
+
+def bloqueos_baja(s: str, info: dict[str, Any]) -> list[str]:
+    """Arreglo 216: bloqueos de ENTRADA por el exchangeInfo de Futuros de `s`: que no esté en TRADING o que Binance haya
+    programado quitarlo (deliveryDate antes de PERPETUO_MS). Una fecha que no se entiende también bloquea (falla
+    cerrada). Solo frena entradas: funding, liquidación, stop y cierres de lo abierto siguen igual."""
+    out = []
+    status = info.get("status")
+    if not status:
+        out.append(f"exchangeInfo no dice el estado de {s} (status): hoy no se entra")
+    elif status != "TRADING":
+        out.append(f"Binance tiene {s} en {status} (no en TRADING): hoy no se entra")
+    entrega = info.get("deliveryDate")
+    if entrega is None:
+        return out
+    if isinstance(entrega, int) and not isinstance(entrega, bool):
+        ms = entrega
+    elif isinstance(entrega, str) and entrega.strip().isdigit():
+        ms = int(entrega)
+    else:
+        out.append(f"la fecha de baja de {s} en exchangeInfo (deliveryDate) no se entiende ({entrega!r}): hoy no se "
+                   f"entra")
+        return out
+    if ms < PERPETUO_MS:
+        try:
+            fecha = datetime.fromtimestamp(ms / 1000, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        except (OverflowError, OSError, ValueError):
+            fecha = f"{ms} ms"
+        out.append(f"Binance programó quitar {s} el {fecha}: hoy no se entra")
+    return out
 
 
 def correr(reg: Reglamento, cliente: D.ClienteBinance | None = None, ahora: datetime | None = None) -> dict[str, Any]:
@@ -135,6 +168,7 @@ def correr(reg: Reglamento, cliente: D.ClienteBinance | None = None, ahora: date
             filt = None
         else:
             filt = T.filtros_moneda(info)
+            bloqueos.extend(bloqueos_baja(s, info))             # Arreglo 216: solo la entrada; lo abierto sigue igual
         fund_i = ctx.extra.get("funding_8h")
         costos = T.costos_reglamento(reg, float(fund_i.iloc[i]) if fund_i is not None else 0.0)   # Arreglo 158
         tam = C.cabe(cfg, est, s, lado, precio, stop, filt, costos) if filt is not None else \

@@ -2104,3 +2104,32 @@ riesgo.py, las reglas de riesgo, parámetros ni HIPOTESIS.md; no agrega llaves n
   la ronda real no compra y doctor da ❌ y «⚠️ Compras reales»; valor que no es true/false → problema; archivo editado a
   mano → frena; campo ausente (uno o los dos) → ok, sin ⚠️, no frena, la ronda real compra y doctor solo da ℹ️; registro
   de antes del 215 → no frena y da ℹ️; sin registro o ilegible → sin ℹ️; los dos en false → pasa sin ℹ️ y compra).
+
+### Y3. Arreglo 216: futuros-papel no entra en un contrato que Binance programó quitar
+- En el exchangeInfo de Futuros cada contrato trae `status` y `deliveryDate`. Los perpetuos traen deliveryDate =
+  4133404800000, que es **2100-12-25 08:00 UTC** (no el 1 ene 2100); cuando Binance programa quitar uno, le pone la fecha
+  de la baja. La comparación «menor que 4133404800000» deja entrar al perpetuo normal y bloquea al que tiene fecha.
+- `futuros/cli.py`: `PERPETUO_MS` y `bloqueos_baja(s, info)`, que `correr` suma a los bloqueos de la señal junto a donde
+  lee `info = datos.exchange.get(s)`:
+  - `status` distinto de TRADING → «Binance tiene {s} en {status} (no en TRADING): hoy no se entra»; sin `status` →
+    «exchangeInfo no dice el estado de {s} (status): hoy no se entra»;
+  - `deliveryDate` menor que `PERPETUO_MS` (también una fecha ya pasada) → «Binance programó quitar {s} el
+    AAAA-MM-DD HH:MM UTC: hoy no se entra»;
+  - `deliveryDate` que no es un entero (o un texto de dígitos) → bloquea diciendo el valor (falla cerrada).
+- No cambia: `_gestionar` (funding, liquidación, stop y cierres de lo abierto), `resumen` (enseña el primer bloqueo como
+  siempre), `DP.cargar`, `validar-futuros` ni el tamaño. Las posiciones abiertas no se cierran por esto. Ninguna prueba
+  existente cambió (el exchangeInfo falso de `apoyo_futuros` trae `status: TRADING` y no trae `deliveryDate`).
+- Ojo: exchangeInfo se guarda en caché `datos.cache_exchangeinfo_horas` (24 h), así que una baja recién anunciada puede
+  tardar hasta un día en verse aquí. No lo cambié.
+- Prueba: `tests/test_arreglo216_futuros_baja_programada.py` (13 casos: `bloqueos_baja` directo, con la fecha del
+  perpetuo y una fecha imposible; deliveryDate normal o sin el campo → entra; a 3 días o ya pasado → bloqueada con el
+  mensaje y el resumen lo dice; SETTLING, PENDING_TRADING o sin status → bloqueada; deliveryDate raro (texto, decimal,
+  true) → bloqueada; modo muestra también lo dice; una SOL abierta sigue abierta con la fecha de baja en la corrida
+  siguiente).
+
+### Y4. Cifras y pendientes
+- Pruebas: 1767 → 1810 en Linux (1809 más 1 saltada en Windows; no corrí nada en Windows): 214 suma 7, 215 suma 23 y
+  216 suma 13. Cambiaron a propósito, sin aflojar nada, solo las del 214 (Y1).
+- Cobertura del paquete: 93.66 % → 93.69 %; ningún commit bajó la cifra del anterior (93.658 → 93.658 → 93.673 →
+  93.686).
+- Nada de esto toca dinero ni promete ganancias.
