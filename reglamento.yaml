@@ -4,7 +4,7 @@
 # sube la versión y anótalo en CAMBIOS.md (solo en la ventana semanal).
 # ============================================================================
 
-version: "2.0.3"                       # Versión del reglamento; va en cada boleto y reporte. 2.0.x = v2 "MAREA".
+version: "2.0.4"                       # Versión del reglamento; va en cada boleto y reporte. 2.0.x = v2 "MAREA".
 zona_horaria: "America/Mexico_City"    # Hora de Celaya/CDMX para días, semanas y reportes.
 
 riesgo:
@@ -82,6 +82,8 @@ universo:
     MVLLB, NFLXB, NOKB, ORCLB, PDDB, PENGB, PLTRB, PYPLB, QNTB, QQQB, RDDTB, RKLBB,
     SECZB, SHAZB, SKDDB, SKHYB, SKUUB, SMCIB, SMHB, SNXXB, SOXSB, SQQQB, STXB, TMFB,
     TQQQB, TSMB, USARB, USDEB, UVXYB, VSTB, WENB, ZMB,
+    ARTYB, FRHCB, IBITB, IGVB, SOXXB,  # aviso de Binance del 25 nov 2026 (https://www.binance.com/en/support/announcement/94eb40096c2d44179a3e48fd4e5bf3d4)
+    EWJB, EWTB, EWZB, EWZSB, IWMB, MELIB, NUB, ANTB,  # avisos de Binance del 18 y 19 nov 2026; agregadas el 29 nov 2026 (arreglo 214, DECISIÓN DE ÁNGELO)
     BNCB]  # BNCB: par raro (termina en B, permisos de cripto); fuera por decisión de Ángelo (2026-11-10).
   permitir_con_B: [BNB, ARB, BB, CKB, DGB, SHIB, TRB, YB]   # Cripto real que termina en B: nunca se excluye ni da aviso.
   grandes_n: 15                       # v2: universo "grandes" = las 15 con más volumen mediano de 30 días (día por día, sin memes ni estables).

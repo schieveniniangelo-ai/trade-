@@ -23,7 +23,7 @@ def test_el_bloque_es_igual_a_los_valores_por_defecto():
 
 
 def test_version_y_cambios():
-    assert RGL.cargar().version == "2.0.3"
+    assert RGL.cargar().version == "2.0.4"          # el bloque entró en 2.0.3; el arreglo 214 la sube a 2.0.4
     cambios = (RAIZ / "CAMBIOS.md").read_text(encoding="utf-8")
     seccion = cambios[cambios.index("## Reglamento 2.0.3"):]
     assert "Arreglo 152" in seccion and "futuros_papel" in seccion and "**false**" in seccion

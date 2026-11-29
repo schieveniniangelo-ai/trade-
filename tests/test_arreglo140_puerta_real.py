@@ -22,6 +22,7 @@ from sobreviviente import ronda_real as RR
 import oro_papel_escenario as ORO
 from apoyo_real import AHORA, reg_abierto, reg_real
 from test_arreglo133_compuertas_real import ronda_falsa  # noqa: F401 - fixture
+from test_arreglo214_bstocks_nov import NUEVAS_214
 
 RAIZ = Path(__file__).resolve().parent.parent
 ANTES = Path(__file__).parent / "datos_arreglo140" / "reglamento_6ecb2c2.json"
@@ -38,7 +39,7 @@ REAL = {"decision_angelo": "2026-11-15", "cartera": "A", "foto_max_minutos": 120
 
 def test_el_reglamento_dice_la_decision():
     r = reglamento.cargar()
-    assert r.version == "2.0.3"          # arreglo 152 (domingo 22 nov): el bloque futuros_papel sube la versión
+    assert r.version == "2.0.4"          # arreglo 152 (domingo 22 nov): 2.0.3; arreglo 214 (domingo 29 nov): 2.0.4
     # Arreglo 185 (DECISIÓN DE ÁNGELO del 22 nov 2026): M0 regresó a PAPEL; la decisión del 15 nov queda en CAMBIOS.md
     assert r.estrategias["M0"]["estado"] == "PAPEL"
     assert all(e["estado"] == "APAGADA" for k, e in r.estrategias.items() if k != "M0")
@@ -59,6 +60,9 @@ def test_nada_mas_cambia_en_el_reglamento():
     assert ahora.pop("real") == REAL
     from sobreviviente.futuros import config as FC
     assert ahora.pop("futuros_papel") == FC.POR_DEFECTO    # arreglo 152: solo papel de Futuros, igual a POR_DEFECTO
+    viejas = antes["universo"]["excluir_bases"]              # arreglo 214: solo 13 bStocks más, antes de BNCB
+    assert viejas[-1] == "BNCB" and ahora["universo"]["excluir_bases"] == viejas[:-1] + NUEVAS_214 + ["BNCB"]
+    ahora["universo"]["excluir_bases"] = viejas
     ahora["version"] = "2.0.1"
     ahora["estrategias"]["M0"]["estado"] = "PAPEL"
     assert ahora == antes                     # riesgo, topes, frenos, stops, carteras, compuertas, horarios: igual

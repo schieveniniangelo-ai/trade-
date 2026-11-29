@@ -20,12 +20,13 @@ from test_arreglo6_datos_malos import ClienteFalso, _velas_completas
 SABADO = datetime(2026, 11, 21, 20, 0, tzinfo=timezone.utc)      # 2:00 p. m. CDMX del sábado 21 nov
 DOMINGO = datetime(2026, 11, 22, 20, 0, tzinfo=timezone.utc)
 DOMINGO_UTC_SABADO_CDMX = datetime(2026, 11, 22, 3, 0, tzinfo=timezone.utc)   # 9:00 p. m. CDMX del sábado
+OTRA_VERSION = "9.9.9"   # arreglo 214: una versión que el reglamento real nunca tiene (antes "2.0.4", que ya es la real)
 
 
 def _con_ronda(tmp_path, **cambios_despues):
     r = reg_real(tmp_path)
     doctor.guardar_reglamento_de_la_ronda(r, SABADO)
-    hoy = r.copia_con({"version": "2.0.4", **cambios_despues})
+    hoy = r.copia_con({"version": OTRA_VERSION, **cambios_despues})
     hoy.ruta = r.ruta
     return r, hoy
 
@@ -41,8 +42,8 @@ def test_sin_ronda_o_misma_version_no_dice_nada(tmp_path):
 def test_cambio_fuera_de_la_ventana_avisa(tmp_path):
     r, hoy = _con_ronda(tmp_path, **{"riesgo.tope_diario_pct": 4.0})
     assert doctor.aviso_reglamento_cambiado(hoy, SABADO) == (
-        f"⚠️ reglamento cambiado fuera de la ventana: {r.version} → 2.0.4 desde la última ronda y hoy es sábado (la "
-        f"ventana es el domingo)\n     → Revisa CAMBIOS.md: entre semana solo se aceptan cambios que bajen el riesgo. "
+        f"⚠️ reglamento cambiado fuera de la ventana: {r.version} → {OTRA_VERSION} desde la última ronda y hoy es "
+        f"sábado (la ventana es el domingo)\n     → Revisa CAMBIOS.md: entre semana solo se aceptan cambios que bajen el riesgo. "
         f"Avisa a Ángelo (no bloquea nada).")
     assert doctor.aviso_reglamento_cambiado(hoy, DOMINGO_UTC_SABADO_CDMX).startswith("⚠️")   # cuenta el día de CDMX
 
@@ -50,14 +51,14 @@ def test_cambio_fuera_de_la_ventana_avisa(tmp_path):
 def test_el_dia_de_la_ventana_solo_informa(tmp_path):
     r, hoy = _con_ronda(tmp_path, **{"riesgo.tope_diario_pct": 4.0})
     assert doctor.aviso_reglamento_cambiado(hoy, DOMINGO) == (
-        f"ℹ️ Reglamento {r.version} → 2.0.4 desde la última ronda (hoy es domingo: día de la ventana)")
+        f"ℹ️ Reglamento {r.version} → {OTRA_VERSION} desde la última ronda (hoy es domingo: día de la ventana)")
 
 
 def test_si_solo_baja_el_riesgo_no_avisa(tmp_path):
     r, hoy = _con_ronda(tmp_path, **{"carteras.A.riesgo_por_operacion_pct": 0.5, "riesgo.posiciones_max.memes": 0})
     assert doctor.aviso_reglamento_cambiado(hoy, SABADO).startswith(
-        f"ℹ️ Reglamento {r.version} → 2.0.4 desde la última ronda, fuera de la ventana (domingo), pero el cambio solo "
-        f"baja el riesgo")
+        f"ℹ️ Reglamento {r.version} → {OTRA_VERSION} desde la última ronda, fuera de la ventana (domingo), pero el "
+        f"cambio solo baja el riesgo")
     _, sube = _con_ronda(tmp_path / "b", **{"carteras.A.riesgo_por_operacion_pct": 0.5, "carteras.B.tope_semanal_pct": 9.0})
     assert sube and doctor.aviso_reglamento_cambiado(sube, SABADO).startswith("⚠️")      # una sube: avisa
     _, otra = _con_ronda(tmp_path / "c", **{"ronda.tiempo_max_segundos": 90})

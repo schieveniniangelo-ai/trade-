@@ -9,6 +9,7 @@ from sobreviviente import universo as U
 
 from test_arreglo1_papel import _dia_marea_alta, _reg_m0
 from test_arreglo37_bstocks_fuera import BSTOCKS
+from test_arreglo214_bstocks_nov import NUEVAS_214
 from test_arreglo6_datos_malos import ClienteFalso, _velas_completas
 
 NUEVAS_88 = ("AAOIB AAPLB ADBEB AGPUB ALABB AMATB AMCB AMDB AMZNB APPB ARMB ASMLB ASTSB AVGOB AXTIB BABAB BBB BEB BMNRB "
@@ -38,7 +39,8 @@ def _info(*extra, sin_permisos=False):
 
 def test_las_104_quedan_fuera(reg):
     assert len(LAS_104) == len(set(LAS_104)) == 104
-    assert set(reg.get("universo.excluir_bases")) == set(LAS_104) | {"BNCB"}   # BNCB: decisión de Ángelo
+    # BNCB: decisión de Ángelo; las 13 de NUEVAS_214: arreglo 214
+    assert set(reg.get("universo.excluir_bases")) == set(LAS_104) | {"BNCB"} | set(NUEVAS_214)
     cand = U.simbolos_candidatos(reg, _info())
     assert not [s for s in cand if s[:-4] in LAS_104]
 

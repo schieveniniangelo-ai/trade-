@@ -76,3 +76,15 @@
 - **Arreglo 186 (I10, DECISIÓN DE ÁNGELO):** interruptor nuevo **`real.activo: false`**. Con false, `ronda --modo real`,
   `ronda --verificar --real` y `registrar-llenado --real` salen sin hacer nada y con un aviso claro; `doctor` lo muestra.
   Solo `true` exacto lo enciende. El validador pide true o false.
+
+## Reglamento 2.0.4 — ventana de cambios del domingo 29 nov 2026
+- **Arreglo 214 (DECISIÓN DE ÁNGELO del 29 nov 2026):** 13 bStocks (valores tokenizados, no cripto) más en
+  `universo.excluir_bases`: **ARTYB, FRHCB, IBITB, IGVB y SOXXB** (aviso de Binance del 25 nov 2026:
+  https://www.binance.com/en/support/announcement/94eb40096c2d44179a3e48fd4e5bf3d4) y **EWJB, EWTB, EWZB, EWZSB, IWMB,
+  MELIB, NUB y ANTB** (avisos del 18 y 19 nov 2026). La lista pasa de 105 a 118 bases (104 bStocks + BNCB + estas 13).
+- Por qué en la lista fija: la detección automática (`universo.bstocks_detectadas`) solo atrapa una bStock nueva si
+  comparte la firma de `permissionSets` de las de la lista, y eso es una correlación observada, no algo que Binance
+  documente. Se avisó que ANTBUSDT traía otra firma y no se excluía sola. En el exchangeInfo público del 29 nov 2026
+  las 13 ya traían la firma de las bStocks y quedaban fuera solas (los candidatos no cambian); con la lista quedan
+  fuera aunque Binance cambie sus firmas. `universo.py` no cambia.
+- **No cambia nada más**: ni riesgo, ni topes, ni frenos, ni stops, ni salidas, ni carteras, ni estrategias.

@@ -2063,3 +2063,27 @@ un arreglo con boleto, registrar-llenado, conciliar, textos de EJECUTOR y prueba
 - **Para Ángelo (DECISIÓN DE ÁNGELO):** el estudio OTO/OTOCO/OPO de X3. Además, una consecuencia de la cifra que no
   cambié: con `datos.max_huecos_pct` en 1 %, una sola vela de marca faltante en los 10 días que baja futuros-papel ya
   frena las aperturas de ese día (X1). Nada de esto toca dinero ni promete ganancias.
+
+## Y. Tanda 214–216 (29 nov 2026: bStocks nuevas, dos permisos más de la llave, contratos de Futuros con fecha de baja)
+
+Arranca en ac1b3d9 con 1767 pruebas en Linux y 93.66 % de cobertura del paquete. Solo el 214 toca reglamento.yaml
+(`universo.excluir_bases` y la versión; DECISIÓN DE ÁNGELO del 29 nov 2026, domingo: día de la ventana). Nada toca
+riesgo.py, las reglas de riesgo, parámetros ni HIPOTESIS.md; no agrega llaves ni órdenes.
+
+### Y1. Arreglo 214: 13 bStocks más en universo.excluir_bases
+- `reglamento.yaml`: ARTYB, FRHCB, IBITB, IGVB y SOXXB (aviso de Binance del 25 nov 2026:
+  https://www.binance.com/en/support/announcement/94eb40096c2d44179a3e48fd4e5bf3d4) y EWJB, EWTB, EWZB, EWZSB, IWMB,
+  MELIB, NUB y ANTB (avisos del 18 y 19 nov 2026), antes de BNCB y con un comentario con las fechas. 105 → 118 bases.
+  Versión 2.0.3 → 2.0.4 y CAMBIOS.md. `universo.py` no cambia.
+- Por qué en la lista: `bstocks_detectadas` solo excluye sola una bStock que comparta la firma de `permissionSets` de
+  las de la lista (correlación observada, no documentada). Se avisó que ANTBUSDT traía otra firma. En el exchangeInfo
+  público del 29 nov 2026 las 13 ya traían la firma de las bStocks y quedaban fuera solas (397 candidatos antes y
+  después; ninguna firma de referencia nueva). Con la lista quedan fuera aunque Binance cambie sus firmas.
+- Pruebas que cambiaron a propósito, sin aflojar nada: `test_arreglo37` (105 → 118), `test_arreglo39::test_las_104_quedan_fuera`
+  (el conjunto exacto suma las 13), `test_arreglo140` (versión 2.0.4; en «nada más cambia» la lista nueva tiene que ser
+  exactamente la vieja con las 13 antes de BNCB y luego se compara todo lo demás como antes), `test_arreglo152` (versión),
+  `test_arreglo201` (simulaba el cambio de versión con "2.0.4", que ya es la real: ahora usa `OTRA_VERSION = "9.9.9"`,
+  mismas aserciones) y `tests/datos_arreglo91` (solo «reglamento 2.0.3» → «2.0.4», como en el 152).
+- Prueba: `tests/test_arreglo214_bstocks_nov.py` (7 casos: las 13 en la lista antes de BNCB y 118 sin repetidas; el
+  comentario con las fechas y el aviso; IBITBUSDT y ANTBUSDT con una tercera firma quedan fuera por la lista; control:
+  sin la lista entrarían y solo se avisarían como par raro; versión 2.0.4 y CAMBIOS.md).
