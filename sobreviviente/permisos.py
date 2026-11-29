@@ -4,8 +4,10 @@ EJECUTOR guarda tal cual la respuesta de apiRestrictions de Binance (la consulta
 programa nunca tiene llaves ni llama a esa ruta) y corre `registrar-permisos --archivo <json>`. Aquí se
 revisa que la llave solo pueda operar Spot: sin retiros, Futuros, Margen, transferencias internas o universales ni
 opciones. Con `ipRestrict` false solo se avisa (se recomienda limitarla por IP). El resultado se guarda en
-datos/real/permisos.json y doctor lo muestra con su fecha. No cambia la ronda real ni las compras (DECISIÓN DE ÁNGELO
-si algún día debe exigirse).
+datos/real/permisos.json y doctor lo muestra con su fecha.
+Arreglo 211 (DECISIÓN DE ÁNGELO del 23 nov 2026): la ronda real no aprueba COMPRAS si ese archivo falta, no se lee, no
+pasa la revisión o tiene más de MAX_DIAS días (`por_que_sin_compras`). Solo se frenan las compras: ventas, stops y
+ventas urgentes siguen igual.
 """
 # La ruta de Binance es GET /sapi/v1/account/apiRestrictions; documentación oficial:
 # https://developers.binance.com/docs/wallet/account/api-key-permission
@@ -13,7 +15,7 @@ si algún día debe exigirse).
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +27,8 @@ DEBEN_SER_FALSE = ("enableWithdrawals", "enableFutures", "enableMargin", "enable
                    "permitsUniversalTransfer", "enableVanillaOptions")
 DEBE_SER_TRUE = "enableSpotAndMarginTrading"
 RECOMENDADO_TRUE = "ipRestrict"
+MAX_DIAS = 30                     # arreglo 211 (DECISIÓN DE ÁNGELO del 23 nov 2026): más viejo, no se aprueban compras
+MARGEN_FUTURO = timedelta(minutes=5)   # una fecha más adelante que esto no se cree (relojes un poco distintos sí)
 
 
 def ruta(reg: Reglamento) -> Path:
@@ -68,6 +72,40 @@ def registrar(reg: Reglamento, archivo: str | Path, ahora: datetime | None = Non
            "fecha_utc": (ahora or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(timespec="seconds")}
     AR.escribir_json_seguro(ruta(reg), res)
     return res
+
+
+def por_que_sin_compras(reg: Reglamento, ahora: datetime | None = None) -> str:
+    """Arreglo 211: por qué la ronda real NO puede aprobar compras por los permisos de la llave ("" = sí puede).
+
+    Pide datos/real/permisos.json legible, con `ok` en true, con los campos guardados pasando otra vez la revisión (los
+    seis peligrosos en false y enableSpotAndMarginTrading en true; así un archivo editado a mano no pasa) y con una fecha
+    que se entienda, que no esté en el futuro y que no tenga más de MAX_DIAS días respecto de `ahora`."""
+    arch = ruta(reg)
+    if not arch.exists():
+        return "no hay registro de permisos de la llave de Binance (datos/real/permisos.json)"
+    try:       # sin la copia .bak de leer_json_seguro: un registro dañado nunca revive uno anterior (falla cerrada)
+        d = json.loads(arch.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return "datos/real/permisos.json no se puede leer"
+    if not isinstance(d, dict):
+        return "datos/real/permisos.json no se puede leer"
+    problemas = validar(d.get("campos"))[0] if d.get("ok") is True else (d.get("problemas") or ["no dice ok"])
+    if problemas:
+        return f"los permisos registrados no están bien ({'; '.join(str(p) for p in problemas)})"
+    try:
+        fecha = datetime.fromisoformat(str(d.get("fecha_utc")))
+        if fecha.tzinfo is None:
+            raise ValueError("sin zona")
+    except (TypeError, ValueError):
+        return "la fecha de datos/real/permisos.json no se entiende"
+    ahora = (ahora or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    if fecha > ahora + MARGEN_FUTURO:
+        return f"la fecha de datos/real/permisos.json está en el futuro ({fecha.isoformat()})"
+    edad = ahora - fecha
+    if edad > timedelta(days=MAX_DIAS):
+        return (f"los permisos se registraron el {fecha.astimezone(timezone.utc):%Y-%m-%d} (hace "
+                f"{edad.total_seconds() / 86400:.1f} días: más de {MAX_DIAS} días)")
+    return ""
 
 
 def renglon_doctor(reg: Reglamento) -> tuple[bool | None, str]:

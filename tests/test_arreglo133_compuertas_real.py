@@ -18,7 +18,7 @@ from sobreviviente import real as RE
 from sobreviviente import ronda_real as RR
 
 import oro_papel_escenario as ORO
-from apoyo_real import AHORA, reg_antes, reg_real
+from apoyo_real import AHORA, permisos_buenos, reg_antes, reg_real
 from test_papel import _datos_dia
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -70,6 +70,7 @@ def test_compuertas_de_compra(tmp_path):
     r = reg_vivo(tmp_path)
     ok_hora = {"estado": "OK", "retraso_min": 2}
     bien = {"ok": True, "errores": [], "diferencias": {}}
+    permisos_buenos(r)          # arreglo 211: sin permisos válidos la ronda real no aprueba compras
     assert RR.compuertas_compra(r, AHORA, ok_hora, bien, RE.estado_nuevo(142.54, "")) == []
     assert "FUERA DE HORA" in RR.compuertas_compra(r, AHORA, {"estado": "FUERA_DE_HORA", "retraso_min": 300}, bien, None)[0]
     assert "conciliación" in RR.compuertas_compra(r, AHORA, ok_hora, {"ok": False, "errores": ["no hay foto"],

@@ -14,7 +14,7 @@ from sobreviviente import real as RE
 from sobreviviente import ronda_real as RR
 from sobreviviente.exchange import filtros_desde_exchangeinfo
 
-from apoyo_real import AHORA, al_dia, cuenta, escribir_entrada, orden_stop
+from apoyo_real import AHORA, al_dia, cuenta, escribir_entrada, orden_stop, permisos_buenos
 from test_arreglo131_conciliar_real import POS, USDT_CON_POS
 from test_arreglo132_boleto_real import FIXTURE
 from test_arreglo133_compuertas_real import reg_vivo
@@ -27,6 +27,7 @@ FILTROS = filtros_desde_exchangeinfo(json.loads(FIXTURE.read_text(encoding="utf-
 def mundo(tmp_path, monkeypatch):
     """Ronda real con datos falsos: señal de M0 a 70,000 con stop de 59,500 y marea alta, salvo que se cambie."""
     r = reg_vivo(tmp_path)
+    permisos_buenos(r)          # arreglo 211: sin permisos válidos la ronda real no aprueba compras
     cfg = {"entrada": True, "marea": "ALCISTA", "vol": 50.0}
 
     def preparar(reg, cli, memes, ahora=None, **kw):

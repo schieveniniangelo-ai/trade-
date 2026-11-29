@@ -4,6 +4,7 @@ Cada pieza del día real ya tenía su prueba, pero ninguna recorría el día com
 prueba antes de la primera ronda real). Esta lo recorre con los comandos de verdad (`__main__.main` con
 `--reglamento` apuntando a una COPIA en la carpeta temporal), sin red ni llaves y con respuestas falsas de Binance:
 
+0. registrar-permisos (arreglo 211: sin permisos válidos de la llave la ronda real no aprueba compras);
 1. registrar-saldo con una foto falsa de Spot;      6. conciliar --real;
 2. ronda --modo real --simular (no escribe nada);   7. ronda --verificar --real;
 3. ronda --modo real (saca el boleto de compra);    8. reporte diario y reporte diario --real;
@@ -43,7 +44,7 @@ from sobreviviente import real as RE
 from sobreviviente import reglamento as RGL
 from sobreviviente import ronda_real as RR
 
-from apoyo_real import AHORA, al_dia, cuenta, orden_stop
+from apoyo_real import AHORA, PERMISOS_BUENOS, al_dia, cuenta, orden_stop
 from test_arreglo134_entradas_real import mundo  # noqa: F401 - fixture (datos falsos de M0)
 from test_arreglo136_llenados_real import Cli
 
@@ -166,6 +167,14 @@ def _boletos(reg, fecha):
 def _dia_con_compra(dia, tmp_path):
     """Los pasos 1 a 7 del día: hasta dejar la posición real abierta con su stop. Regresa el boleto."""
     correr, foto, reg, _ = dia
+    # 0. registrar-permisos (arreglo 211: sin permisos válidos de la llave la ronda real no aprueba compras)
+    Reloj.momento = AHORA - timedelta(minutes=10)
+    permisos = Path(tmp_path) / "entrada" / "apiRestrictions.json"
+    permisos.parent.mkdir(exist_ok=True)
+    permisos.write_text(json.dumps(PERMISOS_BUENOS), encoding="utf-8")
+    codigo, salida = correr("registrar-permisos", "--archivo", str(permisos))
+    assert codigo == 0 and "👍 Permisos de la llave bien" in salida
+    _sin_cruces(salida)
     # 1. registrar-saldo con la foto de Spot de las 6:07 p. m.
     codigo, salida = foto(cuenta(), [], AHORA - timedelta(minutes=5))
     assert codigo == 0 and "👍 Foto de saldo guardada" in salida

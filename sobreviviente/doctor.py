@@ -255,6 +255,10 @@ def revisar(reg: Reglamento, imprimir=print) -> int:
     else:
         linea(ok_permisos, texto_permisos, "EJECUTOR vuelve a guardar apiRestrictions y corre registrar-permisos; la "
                                            "llave solo debe poder operar Spot (lo arregla Ángelo en Binance).")
+    if sin_permisos := PM.por_que_sin_compras(reg):      # arreglo 211: solo avisa (no cuenta como ❌)
+        imprimir(f"⚠️ Compras reales: la ronda real no las aprueba: {sin_permisos}\n     → EJECUTOR guarda la respuesta "
+                 f"de apiRestrictions y corre registrar-permisos --archivo <json>, como máximo cada {PM.MAX_DIAS} días. "
+                 f"Ventas, stops y ventas urgentes siguen igual.")
     imprimir(aviso_escalones(reg))                     # arreglo 195: solo avisa (no cuenta como ❌)
     if aviso := aviso_reglamento_cambiado(reg):        # arreglo 201: solo avisa (no cuenta como ❌)
         imprimir(aviso)

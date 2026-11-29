@@ -3,8 +3,9 @@
 EJECUTOR guarda tal cual la respuesta de GET /sapi/v1/account/apiRestrictions y corre
 `registrar-permisos --archivo <json>`. Retiros, Futuros, Margen, transferencias internas y universales y opciones deben
 estar en false; Spot en true; ipRestrict en true solo se recomienda (aviso). El resultado va a datos/real/permisos.json
-y doctor lo muestra con su fecha. El programa no usa llaves ni llama a la red, y la ronda real NO lo exige (eso lo
-decide Ángelo después). Sin red.
+y doctor lo muestra con su fecha. El programa no usa llaves ni llama a la red. Desde el arreglo 211 (DECISIÓN DE ÁNGELO
+del 23 nov 2026) la ronda real lo exige para aprobar compras (ver test_la_ronda_real_lo_exige y
+tests/test_arreglo211_permisos_frenan_compras.py). Sin red.
 """
 from __future__ import annotations
 
@@ -169,11 +170,23 @@ def test_doctor_con_archivo_danado(reg, monkeypatch):
     assert "❌ Permisos de la llave de Binance: datos/real/permisos.json no se puede leer" in texto
 
 
-# ---------------------------------------------------------------------------- lo que NO cambia
-def test_la_ronda_real_no_lo_exige():
+# ---------------------------------------------------------------------------- la ronda real lo exige (arreglo 211)
+def test_la_ronda_real_lo_exige(reg, tmp_path):
+    """Arreglo 211 (DECISIÓN DE ÁNGELO del 23 nov 2026): antes esta prueba pedía que la ronda real NO lo exigiera; ahora
+    pide el bloqueo de compras sin permisos válidos. El bloqueo vive solo en la ronda real (real.py, riesgo.py y papel.py
+    siguen sin tocarlo)."""
     from pathlib import Path
+    from sobreviviente import real as RE
+    from sobreviviente import ronda_real as RR
+    ahora = datetime(2026, 11, 25, 18, 0, tzinfo=timezone.utc)
+    hora, conc = {"estado": "OK", "retraso_min": 0}, {"ok": True, "errores": [], "diferencias": {}}
+    (motivo,) = RR.compuertas_compra(reg, ahora, hora, conc, RE.estado_nuevo(142.54, ""))      # sin archivo: frena
+    assert "no hay registro de permisos de la llave" in motivo and "registrar-permisos" in motivo
+    PM.registrar(reg, _archivo(tmp_path, BUENO), ahora)
+    assert RR.compuertas_compra(reg, ahora, hora, conc, RE.estado_nuevo(142.54, "")) == []         # bueno: no frena
     raiz = Path(__file__).resolve().parent.parent / "sobreviviente"
-    for nombre in ("ronda_real.py", "real.py", "riesgo.py", "papel.py"):
+    assert "permisos" in (raiz / "ronda_real.py").read_text(encoding="utf-8").lower()
+    for nombre in ("real.py", "riesgo.py", "papel.py"):
         assert "permisos" not in (raiz / nombre).read_text(encoding="utf-8").lower(), nombre
 
 

@@ -1903,3 +1903,33 @@ llaves ni órdenes.
 - Prueba: `tests/test_arreglo210_huecos_frenan_futuros.py` (13 casos: velas, marca en medio y al final, marca vacía y
   velas diarias de BTC arriba del tope → no abre y lo dice; abajo del tope y justo en el tope → abre; con huecos, el stop
   y la liquidación de lo abierto cierran igual; modo muestra; series vacías al 100 %; el freno es el de Spot).
+
+### X2. Arreglo 211: la ronda real no aprueba compras sin permisos válidos de la llave
+- Antes (arreglo 206) `registrar-permisos` solo guardaba `datos/real/permisos.json` y doctor lo mostraba; la ronda real
+  no lo exigía (W6 lo dejó como DECISIÓN DE ÁNGELO). Ángelo decidió que lo exija.
+- `permisos.por_que_sin_compras(reg, ahora)` dice por qué no se puede comprar ("" = sí se puede): no hay archivo; no se
+  lee (se lee directo, sin la copia `.bak` de `leer_json_seguro`, para que un registro dañado nunca reviva uno anterior);
+  no dice `ok`; los `campos` guardados no pasan otra vez la revisión del 206 (los seis peligrosos en false y
+  `enableSpotAndMarginTrading` en true: un archivo editado a mano no pasa); la fecha no se entiende o está en el futuro
+  (más de 5 min); o tiene más de 30 días (`MAX_DIAS`; 30 días justos todavía vale). Se mide con el `ahora` de la ronda.
+- `ronda_real.compuertas_compra` agrega ese motivo AL FINAL de la lista: sale «❌ Sin compras: … → EJECUTOR guarda la
+  respuesta de apiRestrictions y corre registrar-permisos --archivo <json>, como máximo cada 30 días (arreglo 211).».
+  Solo frena compras, como las demás compuertas de compra: los cierres (stop ejecutado, salida de M0, sin stop), la
+  VENTA URGENTE del BTC sin anotar y todo lo que anota `registrar-llenado --real` siguen igual que con
+  `real.activo: false` (arreglo 196). `real.py`, `riesgo.py` y `papel.py` no se tocan.
+- doctor: el renglón del 206 queda igual; si hay motivo, uno más: «⚠️ Compras reales: la ronda real no las aprueba: …».
+  No cuenta como ❌ (con el real apagado no debe tumbar doctor; unos permisos malos ya son ❌ por el 206).
+- `bots/4_EJECUTOR_REAL.md`: registrar-permisos «al menos cada 30 días» y que sin él no hay compras reales.
+- Pruebas que cambian a propósito (por esta decisión, sin aflojar nada):
+  - `tests/test_arreglo206_permisos.py`: `test_la_ronda_real_no_lo_exige` (pedía que no frenara) pasa a
+    `test_la_ronda_real_lo_exige` (sin archivo frena; con el bueno no) y sigue pidiendo que `real.py`, `riesgo.py` y
+    `papel.py` no lo mencionen.
+  - Los «mundos en orden» que esperan una compra registran permisos buenos con el ayudante nuevo
+    `apoyo_real.permisos_buenos`: el fixture `mundo` de `test_arreglo134_entradas_real.py` (lo usan 136, 137, 165,
+    170–178, 186, 187, 196…), `test_arreglo133::test_compuertas_de_compra` y la prueba del día simulado (204), que
+    gana el paso 0 `registrar-permisos` por la línea de comandos. Ninguna aserción cambió; es el mismo patrón del 186
+    (`real.activo: true`) y del 205 (el `.CHECKSUM` del servidor falso del 119).
+- Prueba: `tests/test_arreglo211_permisos_frenan_compras.py` (24 casos: sin archivo, de 31 días, cada permiso peligroso
+  en true, sin Spot, archivo alterado a mano, fecha rara o futura y archivo dañado → no compra y lo dice; de 30 días
+  justos y bueno → compra; el motivo va al final; con el bloqueo, el cierre por stop ejecutado y la venta urgente salen y
+  la compra ya hecha y su STOP_PUESTO se anotan; doctor lo dice).

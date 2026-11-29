@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from . import archivos as AR
+from . import permisos as PM
 from . import real as RE
 from .reglamento import Reglamento
 
@@ -78,6 +79,10 @@ def compuertas_compra(reg: Reglamento, ahora: datetime, hora: dict[str, Any], co
             malos.append("la cartera REAL está DETENIDA por caída máxima → solo Ángelo la reanuda.")
         elif est.get("pausa_hasta") and ahora < datetime.fromisoformat(est["pausa_hasta"]):
             malos.append(f"la cartera REAL está en pausa ({est.get('pausa_motivo', '')}) hasta {est['pausa_hasta']}.")
+    if sin_permisos := PM.por_que_sin_compras(reg, ahora):    # arreglo 211 (DECISIÓN DE ÁNGELO del 23 nov 2026)
+        malos.append(f"{sin_permisos}: sin permisos válidos de la llave la ronda real no aprueba compras → EJECUTOR "
+                     f"guarda la respuesta de apiRestrictions y corre registrar-permisos --archivo <json>, como máximo "
+                     f"cada {PM.MAX_DIAS} días (arreglo 211).")
     return malos
 
 

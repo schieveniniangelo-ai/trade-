@@ -1,13 +1,31 @@
 """Piezas comunes para las pruebas del dinero real (arreglos 129 a 141): respuestas falsas del conector de Binance,
 sin red ni llaves."""
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from sobreviviente import reglamento
 
 AHORA = datetime(2026, 11, 16, 0, 12, tzinfo=timezone.utc)   # 6:12 p. m. CDMX del domingo 15 nov
 UPDATE_TIME = 1763251900000      # el updateTime fijo de `cuenta()` (es de nov 2025: más viejo que cualquier llenado)
+# Arreglo 211: la respuesta de apiRestrictions de una llave que solo puede operar Spot (como BUENO del arreglo 206).
+PERMISOS_BUENOS = {"ipRestrict": True, "createTime": 1700000000000, "enableInternalTransfer": False,
+                   "enableFutures": False, "enablePortfolioMarginTrading": False, "enableVanillaOptions": False,
+                   "permitsUniversalTransfer": False, "enableReading": True, "enableSpotAndMarginTrading": True,
+                   "enableWithdrawals": False, "enableMargin": False}
+
+
+def permisos_buenos(reg, fecha=None, **cambios):
+    """Arreglo 211 (DECISIÓN DE ÁNGELO del 23 nov 2026): registra con registrar-permisos una llave que solo opera Spot,
+    como si EJECUTOR la hubiera guardado en `fecha` (por defecto, una hora antes de AHORA). Sin ese registro bueno y de
+    30 días o menos, la ronda real no aprueba compras: los «mundos en orden» que esperan una compra lo llaman.
+    `cambios` altera campos de la respuesta de apiRestrictions."""
+    from sobreviviente import archivos as AR
+    from sobreviviente import permisos as PM
+    archivo = Path(AR.carpeta_datos(reg)).parent / "entrada" / "apiRestrictions.json"
+    archivo.parent.mkdir(parents=True, exist_ok=True)
+    archivo.write_text(json.dumps({**PERMISOS_BUENOS, **cambios}), encoding="utf-8")
+    return PM.registrar(reg, archivo, fecha or AHORA - timedelta(hours=1))
 
 
 def reg_real(tmp_path, **cambios):
