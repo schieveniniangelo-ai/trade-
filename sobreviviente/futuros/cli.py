@@ -63,7 +63,7 @@ def correr(reg: Reglamento, cliente: D.ClienteBinance | None = None, ahora: date
     out: dict[str, Any] = {"solo_papel": True, "no_es_orden": True, "fecha": ahora.strftime("%Y-%m-%d"),
                            "hora_utc": ahora.isoformat(timespec="seconds"), "modo": "muestra", "avisos": [],
                            "senales": [], "cierres": [], "aperturas": [], "posiciones": [],
-                           "cifras": CF.renglones_origen(cfg)}
+                           "sin_aperturas_por_huecos": [], "cifras": CF.renglones_origen(cfg)}
     simula = bool(cfg["activo"])
     faltan = CF.escalones_pendientes(cfg) if simula else []
     if faltan:                                   # Arreglo 159: primero escalones, después el «PASA»
@@ -88,6 +88,8 @@ def correr(reg: Reglamento, cliente: D.ClienteBinance | None = None, ahora: date
     if not datos.velas or datos.btc1d is None:
         out["capital"] = est["capital"]
         return out
+    # Arreglo 210: el mismo freno de huecos que Spot. Solo frena las aperturas; lo abierto se gestiona igual.
+    out["sin_aperturas_por_huecos"] = DP.freno_huecos(datos, cfg, reg)
     com, des = _costos(reg)
     params = dict(F1.POR_DEFECTO)
     gest = F1.gestion(params)
@@ -122,6 +124,8 @@ def correr(reg: Reglamento, cliente: D.ClienteBinance | None = None, ahora: date
         bloqueos = C.bloqueos_entrada(rf, est, s, cierre, vetos, eventos, danado)
         if not datos.entradas_ok:
             bloqueos.append("datos de Futuros incompletos o viejos: sin entradas.")
+        if out["sin_aperturas_por_huecos"]:
+            bloqueos.append("huecos de datos arriba del tope (datos.max_huecos_pct): hoy no se abren posiciones.")
         if datos.volumen.get(s, 0.0) < float(cfg["volumen_mediano_min_usdt"]):
             bloqueos.append(f"volumen mediano de 30 días {datos.volumen.get(s, 0.0):,.0f} USDT < "
                             f"{cfg['volumen_mediano_min_usdt']:,} USDT: hoy no se entra en {s}.")
@@ -206,6 +210,9 @@ def resumen(out: dict[str, Any]) -> list[str]:
     L = [ENCABEZADO, f"Modo {out['modo'].upper()} ({out['fecha']}). F1 es SOLO PAPEL: nada de esto va a EJECUTOR."]
     if "capital" in out:
         L.append(f"Capital de papel de F1: {out['capital']:.2f} USDT; posiciones abiertas: {len(out['posiciones'])}.")
+    if out.get("sin_aperturas_por_huecos"):                     # Arreglo 210
+        L.append(f"⛔ Hoy F1 no abre posiciones por huecos de datos: {'; '.join(out['sin_aperturas_por_huecos'])}. "
+                 f"Lo abierto sigue protegido (funding, liquidación, stops y cierres).")
     for f in out["senales"]:
         estado = "cabe" if f["cabe"] else "no cabe"
         extra = f" — {f['razon']}" if not f["cabe"] else f" ({f['cantidad']:g} a {f['apalancamiento']}x)"

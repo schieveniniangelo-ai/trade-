@@ -17,6 +17,8 @@ import numpy as np
 import pandas as pd
 
 from .. import datos as D
+from ..calidad import huecos_sobre_tope, tope_huecos_pct
+from ..reglamento import Reglamento
 
 RUTAS_PERMITIDAS = ("/fapi/v1/klines", "/fapi/v1/markPriceKlines", "/fapi/v1/fundingRate", "/fapi/v1/premiumIndex",
                     "/fapi/v1/fundingInfo", "/fapi/v1/exchangeInfo", "/fapi/v1/ticker/24hr")
@@ -267,6 +269,52 @@ class DatosF1:
     disponible: bool = True
     entradas_ok: bool = True
     huecos: dict[str, dict[str, Any]] = field(default_factory=dict)    # Arreglo 203: conteos por moneda (solo informan)
+
+
+def freno_huecos(datos: DatosF1, cfg: dict[str, Any], reg: Reglamento) -> list[str]:
+    """Arreglo 210 (DECISIÓN DE ÁNGELO del 23 nov 2026): el mismo freno que Spot (`calidad.huecos_sobre_tope`, con
+    `datos.max_huecos_pct`). Un motivo por serie a la que le faltan MÁS de ese % de sus velas recientes: las de 4 h y las
+    de marca de cada moneda de F1 y las diarias de BTC del régimen. Vacío = se puede abrir. Con algún motivo, ese día no
+    se abre ninguna posición; lo que protege lo abierto no lo mira.
+
+    Se cuenta como en Spot (de la primera a la última vela recibida), con lo que ya armó `cargar` (arreglo 203). Una serie
+    vacía es el 100 % (Spot: «no hay datos»). En la marca, que no tiene revisión de atraso, también cuentan las velas que
+    faltan al final, hasta la última vela de 4 h de la moneda."""
+    tope = tope_huecos_pct(reg)
+    motivos = []
+
+    def revisar(faltan: int, esperadas: int, que: str, s: str) -> None:
+        sobre, pct = huecos_sobre_tope(reg, faltan, esperadas)
+        if sobre:
+            cuantas = "falta 1 vela" if faltan == 1 else f"faltan {faltan} velas"
+            que = que.replace("diaria", "diarias") if faltan != 1 else que
+            motivos.append(f"{cuantas} {que} de {s} ({pct:.1f} % > {tope:g} % de datos.max_huecos_pct)")
+
+    def vacia(que: str, s: str) -> None:
+        motivos.append(f"no llegó ninguna vela {que} de {s} (100 % > {tope:g} % de datos.max_huecos_pct)")
+
+    btc = cfg["regimen_btc"]
+    if datos.btc1d is None or datos.btc1d.empty:
+        vacia("diaria", btc)
+    else:
+        h = huecos_velas(datos.btc1d.index, timedelta(days=1))
+        revisar(h["faltan"], h["esperadas"], "diaria", btc)
+    paso = timedelta(hours=4)
+    for s in cfg["monedas"]:
+        v, mk = datos.velas.get(s), datos.marca.get(s)
+        if v is None or v.empty:
+            vacia("de 4 h", s)
+            continue
+        h = datos.huecos.get(s, {}).get("velas") or huecos_velas(v.index, paso)
+        revisar(h["faltan"], h["esperadas"], "de 4 h", s)
+        if mk is None or mk.empty:
+            vacia("de marca de 4 h", s)
+            continue
+        recibidas = pd.DatetimeIndex(mk.index).floor("s").unique().sort_values()
+        hasta = max(recibidas[-1], pd.Timestamp(v.index[-1]).floor("s"))
+        esperadas = pd.date_range(recibidas[0], hasta, freq=pd.Timedelta(paso))
+        revisar(len(esperadas.difference(recibidas)), len(esperadas), "de marca de 4 h", s)
+    return motivos
 
 
 def cargar(cliente: D.ClienteBinance, cfg: dict[str, Any], ahora: datetime | None = None) -> DatosF1:

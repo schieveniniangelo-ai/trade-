@@ -19,6 +19,18 @@ class ReporteCalidad:
     saltos: int = 0
 
 
+def tope_huecos_pct(reg: Reglamento) -> float:
+    """`datos.max_huecos_pct`: el % de velas recientes que puede faltar antes de que los datos dejen de ser confiables."""
+    return float(reg.get("datos.max_huecos_pct", 1.0))
+
+
+def huecos_sobre_tope(reg: Reglamento, faltan: int, esperadas: int) -> tuple[bool, float]:
+    """(¿pasa el tope?, %). «Más de» el tope, estricto. Es el MISMO freno para Spot (`revisar_velas`) y para el papel de
+    Futuros (arreglo 210, `futuros.datos_publicos.freno_huecos`)."""
+    pct = faltan / max(esperadas, 1) * 100
+    return pct > tope_huecos_pct(reg), pct
+
+
 def revisar_velas(reg: Reglamento, df: pd.DataFrame, simbolo: str, intervalo: str = "1h",
                   ahora: datetime | None = None, ventana: int = 500) -> ReporteCalidad:
     """Revisa velas faltantes, datos viejos y precios absurdos en las últimas `ventana` velas."""
@@ -33,8 +45,8 @@ def revisar_velas(reg: Reglamento, df: pd.DataFrame, simbolo: str, intervalo: st
     # Velas faltantes
     esperadas = int((reciente.index[-1] - reciente.index[0]) / paso) + 1
     rep.huecos = max(0, esperadas - len(reciente))
-    pct = rep.huecos / max(esperadas, 1) * 100
-    if pct > float(reg.get("datos.max_huecos_pct", 1.0)):
+    sobre_tope, pct = huecos_sobre_tope(reg, rep.huecos, esperadas)
+    if sobre_tope:
         rep.confiable = False
         rep.motivos.append(f"faltan {rep.huecos} velas ({pct:.1f} %)")
 

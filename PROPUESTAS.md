@@ -1875,3 +1875,31 @@ reglamento.yaml ni HIPOTESIS.md; no agrega llaves ni órdenes.
 - **Para Ángelo (DECISIÓN DE ÁNGELO):** (1) si la ronda real debe negarse a comprar sin `datos/real/permisos.json`, si
   es viejo o si dice ❌ (hoy solo lo muestra doctor); (2) si un hueco de datos o un zip rechazado por checksum debe
   frenar algo (hoy solo avisan). Nada de esto toca dinero ni promete ganancias.
+
+## X. Tanda 210–213 (DECISIÓN DE ÁNGELO del 23 nov 2026: huecos frenan Futuros, permisos frenan compras, estudio OTO, caché fiel)
+
+Arranca en 96edcec con 1722 pruebas en Linux y 93.63 % de cobertura del paquete. Son las cuatro decisiones que Ángelo
+dejó pendientes en V4 y W6. Nada de esto cambia reglamento.yaml, otras reglas, parámetros ni HIPOTESIS.md; no agrega
+llaves ni órdenes.
+
+### X1. Arreglo 210: los huecos de datos frenan las aperturas del papel de Futuros
+- Antes los huecos de Futuros solo avisaban (arreglo 203) y `datos.max_huecos_pct` solo lo usaba Spot
+  (`calidad.revisar_velas`). Ángelo decidió (V4) que el papel de Futuros use el mismo freno.
+- `calidad.py`: la cuenta de Spot pasa a `huecos_sobre_tope(reg, faltan, esperadas)` («más de» el tope, estricto) y
+  `tope_huecos_pct(reg)`; `revisar_velas` las usa y queda idéntico.
+- `futuros/datos_publicos.freno_huecos(datos, cfg, reg)`: un motivo por cada serie a la que le falta MÁS de
+  `datos.max_huecos_pct` (1 %) de sus velas recientes: las de 4 h y las de marca de cada moneda de F1 (contadas como el
+  203, de la primera a la última recibida) y las diarias de BTC del régimen (Spot revisa BTC con este mismo freno). Una
+  serie vacía es el 100 % (en Spot, «no hay datos» tampoco es confiable). En la marca, que no tiene revisión de atraso,
+  también cuentan las velas que faltan al final, hasta la última vela de 4 h de la moneda.
+- `futuros-papel`: con algún motivo, ese día no se abre ninguna posición (es global, como el MODO SEGURO de Spot): cada
+  señal lleva el bloqueo «huecos de datos arriba del tope…», el JSON trae `sin_aperturas_por_huecos` y el resumen dice
+  «⛔ Hoy F1 no abre posiciones por huecos de datos: … Lo abierto sigue protegido (funding, liquidación, stops y
+  cierres).». En modo muestra (hoy) también lo dice.
+- No cambia: `DP.cargar` ni su `entradas_ok` (los avisos del 203 siguen siendo avisos), `_gestionar` (funding,
+  liquidación con la marca o con el último precio del 202, stop y cierres) ni el tamaño.
+- Consecuencia de la cifra (no la cambié): la marca se baja de 10 días (≈60 velas de 4 h), así que una sola vela de
+  marca faltante (1.7 %) ya frena ese día; las velas de 4 h son 150 días (≈900): hacen falta 10.
+- Prueba: `tests/test_arreglo210_huecos_frenan_futuros.py` (13 casos: velas, marca en medio y al final, marca vacía y
+  velas diarias de BTC arriba del tope → no abre y lo dice; abajo del tope y justo en el tope → abre; con huecos, el stop
+  y la liquidación de lo abierto cierran igual; modo muestra; series vacías al 100 %; el freno es el de Spot).
