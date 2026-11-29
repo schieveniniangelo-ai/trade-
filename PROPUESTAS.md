@@ -2087,3 +2087,20 @@ riesgo.py, las reglas de riesgo, parámetros ni HIPOTESIS.md; no agrega llaves n
 - Prueba: `tests/test_arreglo214_bstocks_nov.py` (7 casos: las 13 en la lista antes de BNCB y 118 sin repetidas; el
   comentario con las fechas y el aviso; IBITBUSDT y ANTBUSDT con una tercera firma quedan fuera por la lista; control:
   sin la lista entrarían y solo se avisarían como par raro; versión 2.0.4 y CAMBIOS.md).
+
+### Y2. Arreglo 215: la llave tampoco puede tener Portfolio Margin ni FIX API
+- `permisos.py`: `DEBEN_SER_FALSE_SI_VIENEN = ("enablePortfolioMarginTrading", "enableFixApiTrade")`, aparte de los seis
+  del 206 (que siguen igual). `validar`: si el campo viene en **true**, «… está en true: debe ser false»; si viene con
+  algo que no es true/false de verdad (`"false"`, `null`, `0`), «… no es true/false». Los dos son problemas como los
+  demás: el registro no dice ok y la ronda real no aprueba compras (camino del 211).
+- Si la respuesta **no trae** el campo, no es problema ni ⚠️ (la respuesta guardada puede ser de antes o de una versión
+  que no lo manda): `renglon_info_doctor` da «ℹ️ Permisos de la llave de Binance: la respuesta guardada no trae …
+  (debe ser false; solo aviso, no frena compras)» y doctor lo imprime después del renglón de permisos. No cuenta como ❌.
+- `registrar` guarda los dos campos en `campos` solo si vienen; así `por_que_sin_compras` los vuelve a revisar (un
+  archivo editado a mano con true frena) y un `permisos.json` registrado antes del 215 sigue sirviendo (sin freno, con ℹ️).
+- `bots/4_EJECUTOR_REAL.md` los agrega a lo que debe salir en false. No cambia: los seis del 206, `ipRestrict` (solo ⚠️),
+  `ronda_real.py`, real.py, riesgo.py ni papel.py. Ninguna prueba existente cambió.
+- Prueba: `tests/test_arreglo215_permisos_portfolio_fix.py` (23 casos: cada campo en true → problema, frena compras,
+  la ronda real no compra y doctor da ❌ y «⚠️ Compras reales»; valor que no es true/false → problema; archivo editado a
+  mano → frena; campo ausente (uno o los dos) → ok, sin ⚠️, no frena, la ronda real compra y doctor solo da ℹ️; registro
+  de antes del 215 → no frena y da ℹ️; sin registro o ilegible → sin ℹ️; los dos en false → pasa sin ℹ️ y compra).

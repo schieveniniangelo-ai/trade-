@@ -8,6 +8,9 @@ datos/real/permisos.json y doctor lo muestra con su fecha.
 Arreglo 211 (DECISIÓN DE ÁNGELO del 23 nov 2026): la ronda real no aprueba COMPRAS si ese archivo falta, no se lee, no
 pasa la revisión o tiene más de MAX_DIAS días (`por_que_sin_compras`). Solo se frenan las compras: ventas, stops y
 ventas urgentes siguen igual.
+Arreglo 215: también Portfolio Margin y FIX API (`DEBEN_SER_FALSE_SI_VIENEN`) deben estar en false; en true es un
+problema como los demás (frena compras). Si la respuesta no trae el campo no es problema ni ⚠️: doctor solo lo dice con
+ℹ️ (`renglon_info_doctor`) y las compras siguen.
 """
 # La ruta de Binance es GET /sapi/v1/account/apiRestrictions; documentación oficial:
 # https://developers.binance.com/docs/wallet/account/api-key-permission
@@ -25,6 +28,9 @@ from .reglamento import Reglamento
 ARCHIVO = "permisos.json"
 DEBEN_SER_FALSE = ("enableWithdrawals", "enableFutures", "enableMargin", "enableInternalTransfer",
                    "permitsUniversalTransfer", "enableVanillaOptions")
+# Arreglo 215: deben estar en false, pero si la respuesta no los trae (guardada antes o de una versión de Binance que no
+# los manda) solo se informa con ℹ️ en doctor y no se frenan las compras.
+DEBEN_SER_FALSE_SI_VIENEN = ("enablePortfolioMarginTrading", "enableFixApiTrade")
 DEBE_SER_TRUE = "enableSpotAndMarginTrading"
 RECOMENDADO_TRUE = "ipRestrict"
 MAX_DIAS = 30                     # arreglo 211 (DECISIÓN DE ÁNGELO del 23 nov 2026): más viejo, no se aprueban compras
@@ -36,7 +42,8 @@ def ruta(reg: Reglamento) -> Path:
 
 
 def validar(datos: Any) -> tuple[list[str], list[str]]:
-    """(problemas, avisos). Un campo que falta o que no es true/false de verdad es un problema."""
+    """(problemas, avisos). Un campo que falta o que no es true/false de verdad es un problema, salvo los de
+    DEBEN_SER_FALSE_SI_VIENEN: si no vienen no pasa nada aquí (arreglo 215; doctor lo dice con ℹ️)."""
     if not isinstance(datos, dict):
         return ["el archivo no es un objeto JSON con los permisos de la llave"], []
     problemas, avisos = [], []
@@ -44,6 +51,14 @@ def validar(datos: Any) -> tuple[list[str], list[str]]:
         v = datos.get(campo)
         if not isinstance(v, bool):
             problemas.append(f"falta {campo} (o no es true/false)")
+        elif v:
+            problemas.append(f"{campo} está en true: debe ser false")
+    for campo in DEBEN_SER_FALSE_SI_VIENEN:                     # arreglo 215
+        if campo not in datos:
+            continue
+        v = datos[campo]
+        if not isinstance(v, bool):
+            problemas.append(f"{campo} no es true/false")
         elif v:
             problemas.append(f"{campo} está en true: debe ser false")
     v = datos.get(DEBE_SER_TRUE)
@@ -68,6 +83,8 @@ def registrar(reg: Reglamento, archivo: str | Path, ahora: datetime | None = Non
         problemas, avisos = validar(datos)
     campos = {k: datos.get(k) for k in (*DEBEN_SER_FALSE, DEBE_SER_TRUE, RECOMENDADO_TRUE)} \
         if isinstance(datos, dict) else {}
+    if isinstance(datos, dict):     # arreglo 215: solo si vienen, para que por_que_sin_compras los revise otra vez
+        campos.update({k: datos[k] for k in DEBEN_SER_FALSE_SI_VIENEN if k in datos})
     res = {"ok": not problemas, "problemas": problemas, "avisos": avisos, "archivo": archivo.name, "campos": campos,
            "fecha_utc": (ahora or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(timespec="seconds")}
     AR.escribir_json_seguro(ruta(reg), res)
@@ -78,8 +95,9 @@ def por_que_sin_compras(reg: Reglamento, ahora: datetime | None = None) -> str:
     """Arreglo 211: por qué la ronda real NO puede aprobar compras por los permisos de la llave ("" = sí puede).
 
     Pide datos/real/permisos.json legible, con `ok` en true, con los campos guardados pasando otra vez la revisión (los
-    seis peligrosos en false y enableSpotAndMarginTrading en true; así un archivo editado a mano no pasa) y con una fecha
-    que se entienda, que no esté en el futuro y que no tenga más de MAX_DIAS días respecto de `ahora`."""
+    seis peligrosos en false —y los dos del arreglo 215 si vienen— y enableSpotAndMarginTrading en true; así un archivo
+    editado a mano no pasa) y con una fecha que se entienda, que no esté en el futuro y que no tenga más de MAX_DIAS días
+    respecto de `ahora`."""
     arch = ruta(reg)
     if not arch.exists():
         return "no hay registro de permisos de la llave de Binance (datos/real/permisos.json)"
@@ -124,3 +142,22 @@ def renglon_doctor(reg: Reglamento) -> tuple[bool | None, str]:
         extra = f" — ⚠️ {'; '.join(d.get('avisos') or [])}" if d.get("avisos") else ""
         return True, f"Permisos de la llave de Binance: bien (registrados el {fecha}){extra}"
     return False, f"Permisos de la llave de Binance: {'; '.join(d.get('problemas') or [])} (registrados el {fecha})"
+
+
+def renglon_info_doctor(reg: Reglamento) -> str:
+    """Arreglo 215: «ℹ️ …» si el registro guardado no trae alguno de DEBEN_SER_FALSE_SI_VIENEN. "" si los trae, si no
+    hay registro o si no se puede leer (de eso ya habla renglon_doctor). Solo informa: no frena compras."""
+    arch = ruta(reg)
+    if not arch.exists():
+        return ""
+    try:
+        campos = AR.leer_json_seguro(arch).get("campos")
+    except (AR.ArchivoDanado, OSError, AttributeError):
+        return ""
+    if not isinstance(campos, dict) or not campos:
+        return ""
+    faltan = [k for k in DEBEN_SER_FALSE_SI_VIENEN if k not in campos]
+    if not faltan:
+        return ""
+    return (f"ℹ️ Permisos de la llave de Binance: la respuesta guardada no trae {', '.join(faltan)} "
+            f"({'debe' if len(faltan) == 1 else 'deben'} ser false; solo aviso, no frena compras)")
