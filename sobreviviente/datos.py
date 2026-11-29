@@ -415,8 +415,17 @@ def _completar(cliente: ClienteBinance, simbolo: str, tipo: str, archivo: Path, 
     caché."""
     from .archivos import escribir_json_seguro
     man = _leer_manifiesto(archivo, viejo.index)
+    # Arreglo 213: solo cuentan como guardados los meses que tienen filas de verdad en la caché. Si se borraron los datos
+    # (o parte) y quedó el manifiesto, esos meses se quitan y se vuelven a bajar (con su .CHECKSUM, como cualquier otro).
+    presentes = {t.strftime("%Y-%m") for t in pd.DatetimeIndex(viejo.index)} if len(viejo.index) else set()
+    perdidos = sorted(m for m in man["usados"] if m not in presentes)
+    if perdidos:
+        log.warning("%s no tiene los datos de %s que decía %s: se vuelven a bajar.", archivo.name, ", ".join(perdidos),
+                    ruta_manifiesto(archivo).name)
+        man["usados"] = {m: sha for m, sha in man["usados"].items() if m in presentes}
     faltan = _meses_que_faltan(man, pedidos)
     datos = viejo
+    escribir = bool(perdidos)
     if faltan:
         antes = set(m for s, t, m in cliente.__dict__.get("meses_sin_archivo", []) if (s, t) == (simbolo, tipo))
         bajados = cliente.__dict__.setdefault("meses_bajados", {}).setdefault((simbolo, tipo), {})
@@ -429,10 +438,11 @@ def _completar(cliente: ClienteBinance, simbolo: str, tipo: str, archivo: Path, 
             datos = juntar(viejo, nuevo)
             man["usados"].update(llegaron)
         man["sin_archivo"] = sorted((set(man["sin_archivo"]) - set(llegaron)) | set(nuevos_404))
-        if len(nuevo) or nuevos_404:
-            archivo.parent.mkdir(parents=True, exist_ok=True)
-            escribir_json_seguro(ruta_manifiesto(archivo), {"usados": dict(sorted(man["usados"].items())),
-                                                            "sin_archivo": man["sin_archivo"]})
+        escribir = escribir or bool(len(nuevo)) or bool(nuevos_404)
+    if escribir:
+        archivo.parent.mkdir(parents=True, exist_ok=True)
+        escribir_json_seguro(ruta_manifiesto(archivo), {"usados": dict(sorted(man["usados"].items())),
+                                                        "sin_archivo": man["sin_archivo"]})
     cliente.__dict__.setdefault("meses_usados", {})[(simbolo, tipo)] = sorted(man["usados"])
     return datos
 

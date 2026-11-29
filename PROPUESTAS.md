@@ -2037,3 +2037,29 @@ con la cantidad recibida) sobre OTO, y descartar OTOCO; (3) probarlo una vez con
 un arreglo con boleto, registrar-llenado, conciliar, textos de EJECUTOR y pruebas. Nada de esto promete ganancias.
 - Prueba: `tests/test_arreglo212_estudio_oto.py` (2 casos: esta sección existe con los enlaces oficiales y «DECISIÓN DE
   ÁNGELO»; el paquete sigue sin órdenes en lista: compra y stop van como dos órdenes, igual que hoy).
+
+### X4. Arreglo 213: un .meses.json sin sus datos ya no cuenta como caché
+- Falla del arreglo 205 (`datos._completar`): el manifiesto `<caché>.meses.json` decía qué meses había, pero nadie
+  revisaba que sus datos siguieran en el `.csv.gz`. Si se borraban los datos de una moneda y quedaba el manifiesto, esos
+  meses no se volvían a bajar, la serie quedaba vacía sin aviso y `meses_usados` (y la sección «Meses de datos usados»
+  de validar-futuros) decía que sí se usaron.
+- Ahora, antes de decidir qué bajar, solo quedan como guardados los meses que tienen filas de verdad en la caché. Los
+  demás se quitan del manifiesto (con un aviso en el log), se vuelven a bajar por el camino de siempre (cada zip con su
+  `.CHECKSUM`) y el manifiesto se reescribe con lo que hay, aunque no se haya podido bajar nada. Vale igual para velas
+  de 4 h, funding y marca de 1 h, y para un borrado parcial (solo se baja el mes que falta).
+- No cambia: un mes guardado de verdad no se vuelve a bajar, un 404 viejo no se repite y un zip con checksum malo no se
+  usa (y no se lista).
+- Prueba: `tests/test_arreglo213_cache_borrada.py` (6 casos, sin red: velas y funding borrados con su manifiesto → se
+  vuelven a bajar con su `.CHECKSUM`; lo mismo con la marca; borrado parcial → solo ese mes; checksum malo al volver a
+  bajar → no se lista y el manifiesto queda fiel; sin nada en data.binance.vision → `meses_usados` vacío; el informe de
+  validar-futuros no lista el mes que no está).
+
+### X5. Cifras y pendientes
+- Pruebas: 1722 → 1767 en Linux (1766 más 1 saltada en Windows; no corrí nada en Windows): 210 suma 13, 211 suma 24,
+  212 suma 2 y 213 suma 6. Cambiaron a propósito, sin aflojar nada: `test_la_ronda_real_no_lo_exige` del 206 (ahora
+  `test_la_ronda_real_lo_exige`) y la preparación de los «mundos en orden» del real (X2).
+- Cobertura del paquete: 93.63 % → 93.66 %; ningún commit bajó la cifra del anterior (93.629 → 93.653 → 93.654 →
+  93.654 → 93.658).
+- **Para Ángelo (DECISIÓN DE ÁNGELO):** el estudio OTO/OTOCO/OPO de X3. Además, una consecuencia de la cifra que no
+  cambié: con `datos.max_huecos_pct` en 1 %, una sola vela de marca faltante en los 10 días que baja futuros-papel ya
+  frena las aperturas de ese día (X1). Nada de esto toca dinero ni promete ganancias.
