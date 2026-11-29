@@ -1933,3 +1933,107 @@ llaves ni órdenes.
   en true, sin Spot, archivo alterado a mano, fecha rara o futura y archivo dañado → no compra y lo dice; de 30 días
   justos y bueno → compra; el motivo va al final; con el bloqueo, el cierre por stop ejecutado y la venta urgente salen y
   la compra ya hecha y su STOP_PUESTO se anotan; doctor lo dice).
+
+### X3. Arreglo 212: estudio — ¿compra y stop juntos con una orden OTO u OTOCO? (DECISIÓN DE ÁNGELO)
+Solo documentación: no cambia código del paquete, ni el boleto, ni lo que hace EJECUTOR. **DECISIÓN DE ÁNGELO.**
+
+**Cómo es hoy.** El boleto de compra real (`real.boleto_compra_real`, `real.py:859-862`) trae `orden_compra` (BUY
+LIMIT, `timeInForce` FOK, `newOrderRespType` FULL) y el stop listo en dos versiones: `orden_stop` (STOP_LOSS_LIMIT de
+venta por la cantidad NETA, si la comisión se cobra en BTC) y `orden_stop_comision_otra_moneda` (la cantidad completa, si
+se cobra en BNB u otra moneda). EJECUTOR manda DOS órdenes con `spot.newOrder`: la compra y, EN EL ACTO, el stop que
+corresponda según `commissionAsset` (arreglo 165). Entre el llenado y el stop NEW la posición no tiene protección
+(`HUECO_SIN_STOP`); si el stop no entra ni con un reintento, vende `orden_venta_emergencia` (arreglo 190) y después se
+revisa con foto y `conciliar --real` (arreglo 171).
+
+**Fuentes oficiales** (leídas el 29 nov 2026 en el repositorio oficial de la documentación, porque
+developers.binance.com no se pudo abrir desde la sesión donde se escribió esto):
+- Página oficial: https://developers.binance.com/docs/binance-spot-api-docs/rest-api/trading-endpoints (secciones «New
+  Order list - OTO (TRADE)» y «New Order list - OTOCO (TRADE)»).
+- El mismo texto en el repositorio oficial de Binance:
+  https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#order-list-oto y
+  https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#order-list-otoco
+- OPO: https://github.com/binance/binance-spot-api-docs/blob/master/faqs/opo.md
+- Fechas: https://github.com/binance/binance-spot-api-docs/blob/master/CHANGELOG.md (OTO y OTOCO desde el 2024-06-11;
+  OPO anunciado el 2025-12-02, disponible hacia el 2025-12-18).
+
+**Qué dice la documentación** (POST /api/v3/orderList/oto y POST /api/v3/orderList/otoco):
+- OTO = 2 órdenes. La *working order* tiene que ser `LIMIT` o `LIMIT_MAKER`; la *pending order* puede ser de cualquier
+  tipo salvo `MARKET` con `quoteOrderQty` (o sea, STOP_LOSS_LIMIT sí). La pending entra al libro **solo cuando la working
+  se llena COMPLETA**. Si se cancela una, la otra se cancela o expira.
+- Si la working se llena en el acto, la respuesta la trae `FILLED` pero la pending todavía sale `PENDING_NEW`: «You need
+  to query the status of the pending order again». Igual hay que confirmar el stop después (como el paso g de hoy).
+- `pendingQuantity` es obligatoria: la cantidad del stop se fija ANTES de comprar. STOP_LOSS_LIMIT pide además
+  `pendingPrice`, `pendingStopPrice` y `pendingTimeInForce`. `workingTimeInForce` remite a la lista de timeInForce
+  (GTC, IOC, FOK); la documentación no excluye FOK, pero tampoco lo dice expresamente.
+- Ids: `listClientOrderId` (la lista), `workingClientOrderId` y `pendingClientOrderId`. Una lista nueva con el mismo
+  `listClientOrderId` solo se acepta si la anterior ya se llenó o expiró por completo.
+- Peso 1 (desde el 2026-03-27, 0 si la petición sale bien); cuenta 2 órdenes sin llenar y suma 2 a los filtros
+  `EXCHANGE_MAX_NUM_ORDERS` y `MAX_NUM_ORDERS`. Con una compra al día no importa.
+- OTOCO = 3 órdenes: la working y un par OCO (pending above y pending below) que entra al libro al llenarse la working.
+  `pendingAboveType` es obligatorio y las reglas del par son las del OCO: una pierna tiene que ser
+  `LIMIT_MAKER/TAKE_PROFIT/TAKE_PROFIT_LIMIT` y la otra `STOP_LOSS/STOP_LOSS_LIMIT`. Para vender (un largo), la toma de
+  ganancia va arriba y el stop abajo.
+- OPO («One Pays the Other», POST /api/v3/orderList/opo y /opoco): un OTO/OTOCO **sin cantidad en la pending**. La
+  cantidad del stop sale de lo que de verdad se recibió al llenarse la compra, ya con la comisión descontada cuando
+  aplica; los filtros (LOT_SIZE, MARKET_LOT_SIZE) se revisan y ajustan después del llenado y lo que sobra se libera. Solo
+  acepta working de COMPRA y pending de VENTA, y el símbolo tiene que traer `otoAllowed` y `opoAllowed` en exchangeInfo.
+  La FAQ también dice: «The commission is taken from the available funds instead (i.e. `free` balances) if the received
+  asset is not BNB and there are enough available funds.» (habría que probar qué significa en la práctica con BTCUSDT).
+- La documentación no dice qué pasa (ni cómo se avisa) si la pending no se puede colocar al llenarse la working: por
+  ejemplo, si no hay saldo para su cantidad o si `PERCENT_PRICE_BY_SIDE` la rechaza porque el precio ya se movió.
+
+**¿OTO, OTOCO u OPO?**
+- **OTOCO no sirve sin cambiar reglas**: obliga a poner una toma de ganancia (la pierna de arriba) que M0 no tiene; M0
+  sale por señal o por su stop. Agregarla cambiaría la estrategia y pediría validarla otra vez.
+- **OTO** sirve, pero con la cantidad del stop fija de antemano:
+  - comisión en BTC: lo recibido es la compra menos la comisión, así que el stop tiene que ser la cantidad NETA (la de
+    `orden_stop`). Con la cantidad completa, el stop pediría más BTC del que hay (la documentación no dice qué pasa);
+  - comisión en BNB: se recibe todo; con la cantidad neta queda ~0.1 % sin stop (polvo que el estado real y
+    `conciliar --real` tendrían que saber tratar sin marcarlo como BTC sin anotar), y con la completa queda todo
+    protegido;
+  - quién paga en BNB depende de la cuenta (la opción de pagar comisiones con BNB y tener BNB suficiente), y no se sabe
+    con certeza al armar el boleto. Lo seguro con OTO es la cantidad neta y aceptar el polvo.
+- **OPO** quita ese problema: el stop toma lo que se recibió, con BTC o con BNB. Es lo que mejor encaja con el boleto de
+  hoy (BUY LIMIT FOK + SELL STOP_LOSS_LIMIT), si BTCUSDT tiene `opoAllowed`.
+
+**Qué cambiaría si Ángelo lo decide** (sería un arreglo aparte, con sus pruebas):
+- *Boleto*: en vez de `orden_compra` + `orden_stop` + `orden_stop_comision_otra_moneda`, una sola `orden_oto` (u
+  `orden_opo`) lista para copiar: `symbol`, `listClientOrderId` fijo sacado del boleto, `workingType` LIMIT,
+  `workingSide` BUY, `workingTimeInForce` FOK, `workingPrice` y `workingQuantity` (los de hoy), `workingClientOrderId` =
+  el `newClientOrderId` de la compra de hoy, `pendingType` STOP_LOSS_LIMIT, `pendingSide` SELL, `pendingStopPrice`,
+  `pendingPrice` y `pendingTimeInForce` GTC (los del stop de hoy), `pendingClientOrderId` = `id_stop` de hoy,
+  `pendingQuantity` = `cantidad_stop` (solo en OTO; en OPO no va) y `newOrderRespType` FULL. Se quedan `no_comprar_si`,
+  `antes_de_comprar` (COMPRA_ENVIADA), `orden_venta_emergencia` (190) y la revisión del 171. `HUECO_SIN_STOP` cambiaría:
+  el hueco lo cubre Binance, pero el stop sigue sin estar confirmado hasta verlo NEW.
+- *registrar-llenado --real*: COMPRA_ENVIADA igual, antes de mandar la lista. Con la respuesta: COMPRA_LLENADA con los
+  datos de la working (executedQty, precio y comisión de `fills`) y STOP_PUESTO solo cuando `spot.getOrder` del
+  `pendingClientOrderId` diga NEW (la respuesta lo trae PENDING_NEW). Si la FOK no se llena, la lista expira:
+  COMPRA_NO_LLENADA con `--motivo EXPIRED`, como hoy. Mismos eventos y mismo orden: la máquina de estados no cambia.
+  Ventaja: el stop ya no depende de que EJECUTOR elija bien entre dos órdenes según `commissionAsset`.
+- *conciliar --real*: el stop se busca por el mismo id (`id_stop` = `pendingClientOrderId`), así que lo de hoy sirve
+  (ACTIVO, stop ejecutado normal del 179, BTC de más del 180). Habría que agregar: una pending en PENDING_NEW, EXPIRED o
+  REJECTED con la compra llenada = SIN STOP (bloquear compras, URGENTE y `orden_venta_emergencia`).
+- *Los textos de EJECUTOR* (`bots/4_EJECUTOR_REAL.md`, pasos 4c a 4j) y las pruebas del 165, 170, 171, 190 y 191.
+
+**Riesgos y límites**
+1. **El conector de EJECUTOR hoy no tiene esa orden**: solo `spot.newOrder` (bots/4_EJECUTOR_REAL.md, primera regla) y
+   por eso son dos órdenes (`HUECO_SIN_STOP`, arreglo 165). Sin una herramienta del conector para OTO/OPO no hay nada
+   que cambiar; lo primero es que Ángelo revise si el conector la ofrece. El programa nunca firma ni manda órdenes.
+2. FOK en la working: la documentación no lo prohíbe pero no lo afirma; se probaría con el mínimo antes de usarlo.
+3. Con OTO, la cantidad del stop fija (comisión en BTC o en BNB, arriba). Con OPO no, pero OPO es más nuevo
+   (diciembre 2025) y depende de `opoAllowed`.
+4. La pending entra solo con la working llenada COMPLETA: una compra PARCIAL quedaría sin stop. Con FOK no hay parcial.
+5. Un stop rechazado al llenarse la compra (saldo o `PERCENT_PRICE_BY_SIDE`) no viene explicado en la documentación:
+   hay que confirmar la pending cada vez, igual que hoy, y tener lista la venta de emergencia.
+6. `listClientOrderId` se puede repetir cuando la lista anterior expiró: el freno contra un segundo envío siguen siendo
+   COMPRA_ENVIADA y los arreglos 173 y 182.
+7. Cambia un flujo con muchas pruebas (165, 170, 171, 190, 191) y los textos de EJECUTOR. Lo que se gana es quitar
+   unos segundos de hueco entre el llenado y el stop; el riesgo de la operación (riesgo por operación, stop, tamaño) no
+   cambia. Hoy M0 está en PAPEL y `real.activo` en false: no hay prisa.
+
+**Propuesta para que decida Ángelo:** no cambiar nada mientras el real esté apagado. Si se vuelve a encender: (1) revisar
+si el conector de Binance ofrece OTO u OPO; (2) si lo ofrece, preferir OPO (COMPRA LIMIT FOK + VENTA STOP_LOSS_LIMIT
+con la cantidad recibida) sobre OTO, y descartar OTOCO; (3) probarlo una vez con el mínimo de Binance; (4) solo entonces
+un arreglo con boleto, registrar-llenado, conciliar, textos de EJECUTOR y pruebas. Nada de esto promete ganancias.
+- Prueba: `tests/test_arreglo212_estudio_oto.py` (2 casos: esta sección existe con los enlaces oficiales y «DECISIÓN DE
+  ÁNGELO»; el paquete sigue sin órdenes en lista: compra y stop van como dos órdenes, igual que hoy).
