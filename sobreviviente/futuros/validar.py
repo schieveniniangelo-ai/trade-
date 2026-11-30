@@ -124,6 +124,8 @@ def cargar_mercado(reg: Reglamento, cliente: D.ClienteBinance, cfg: dict[str, An
     filtros, tarifas = {}, {}
     try:
         info = {x["symbol"]: x for x in cliente.exchange_info("FUTUROS")["symbols"]}
+    except D.RutaNoPermitida:               # Arreglo 218: un error del programa, nunca un aviso
+        raise
     except Exception as e:  # noqa: BLE001 - Futuros puede estar bloqueado: se usan las reglas del 2026-11-16
         info = {}
         avisos.append(f"exchangeInfo de Futuros no disponible ({type(e).__name__}): se usan los pasos y mínimos "

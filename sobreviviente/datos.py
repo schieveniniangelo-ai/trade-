@@ -34,6 +34,30 @@ class ErrorDatos(Exception):
     """No se pudieron obtener datos confiables."""
 
 
+# Arreglo 218: la lista blanca de la API de Futuros vive en el cliente: `ClienteBinance.futuros` revisa la URL final
+# ANTES de pedir nada. Solo GET públicos, sin llaves. F1 (futuros/datos_publicos.py) usa RUTAS_F1 y lo vuelve a revisar
+# con `_pedir` (más estricto: F1 no puede pedir las de ESTELA).
+HOST_FUTUROS = "fapi.binance.com"
+RUTAS_F1 = ("/fapi/v1/klines", "/fapi/v1/markPriceKlines", "/fapi/v1/fundingRate", "/fapi/v1/premiumIndex",
+            "/fapi/v1/fundingInfo", "/fapi/v1/exchangeInfo", "/fapi/v1/ticker/24hr", "/fapi/v1/ping")
+# Las 5 rutas GET públicas que ESTELA (estela.py y estela_vivo.py) ya usa; ninguna más.
+RUTAS_ESTELA = ("/futures/data/topLongShortAccountRatio", "/futures/data/topLongShortPositionRatio",
+                "/futures/data/globalLongShortAccountRatio", "/futures/data/takerlongshortRatio",
+                "/futures/data/openInterestHist")
+
+
+class RutaNoPermitida(Exception):
+    """Arreglo 208/218: una llamada a una ruta de Futuros fuera de la lista blanca. Se lanza ANTES de llamar a la red. No
+    hereda de ErrorDatos a propósito: no es un dato que falló sino un error del programa, y nadie la convierte en aviso."""
+
+
+def ruta_futuros_permitida(url: str) -> bool:
+    """Arreglo 218: ¿la URL final es un GET público de la lista blanca de Futuros (F1 o ESTELA) en fapi.binance.com?"""
+    from urllib.parse import urlparse
+    u = urlparse(url)
+    return u.scheme == "https" and u.hostname == HOST_FUTUROS and u.path in RUTAS_F1 + RUTAS_ESTELA
+
+
 class ChecksumMalo(ErrorDatos):
     """Arreglo 205: un zip de data.binance.vision no cuadra con su .CHECKSUM (o no llegó el .CHECKSUM): no se usa."""
 
@@ -111,9 +135,13 @@ class ClienteBinance:
 
     def futuros(self, ruta: str, params: dict[str, Any] | None = None) -> Any:
         """GET a la API pública de Futuros. Lanza ErrorDatos si está bloqueada."""
+        url = self.url_futuros + ruta
+        if not ruta_futuros_permitida(url):           # Arreglo 218: antes de pedir nada (ni recordar un bloqueo)
+            raise RutaNoPermitida(f"La ruta {url} no está en la lista blanca de Futuros (RUTAS_F1 y RUTAS_ESTELA de "
+                                  f"datos.py; solo GET públicos de {HOST_FUTUROS}): no se llamó a la red.")
         if self.futuros_disponible is False:
             raise ErrorDatos("La API de Futuros no está disponible desde esta computadora.")
-        r = self._get(self.url_futuros + ruta, params)
+        r = self._get(url, params)
         if r.status_code in (451, 403):
             self.futuros_disponible = False
             raise ErrorDatos(f"La API de Futuros respondió {r.status_code} (bloqueo por región).")

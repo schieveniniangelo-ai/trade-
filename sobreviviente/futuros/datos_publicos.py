@@ -1,7 +1,8 @@
 """Datos PÚBLICOS de Binance Futuros para F1 (SOLO PAPEL): solo GET y solo rutas de la lista blanca.
 
 Arreglo 208: toda llamada pasa primero por `_pedir`, que revisa `ruta_permitida` y truena (RutaNoPermitida) antes de
-llamar a la red si la ruta no está en la lista. Todo pasa por `ClienteBinance.futuros` (GET a la API pública de Futuros) y por lo que ya existe en datos.py:
+llamar a la red si la ruta no está en la lista. Arreglo 218: además `ClienteBinance.futuros` revisa la URL final con la
+lista de datos.py (RUTAS_F1, que es RUTAS_PERMITIDAS, y RUTAS_ESTELA). Todo pasa por `ClienteBinance.futuros` (GET a la API pública de Futuros) y por lo que ya existe en datos.py:
 `velas_api` con mercado FUTUROS, `actualizar_futuros` (4 h, históricos), `actualizar_precio_marca` remuestreado a 4 h
 con `resamplear`, `funding_api` y `funding_por_8h`. Nada de llaves ni de rutas firmadas. Si Futuros responde 451 o 403
 (bloqueo por región), F1 dice «Futuros no disponible» y ese día no hay entradas.
@@ -20,9 +21,8 @@ from .. import datos as D
 from ..calidad import huecos_sobre_tope, tope_huecos_pct
 from ..reglamento import Reglamento
 
-RUTAS_PERMITIDAS = ("/fapi/v1/klines", "/fapi/v1/markPriceKlines", "/fapi/v1/fundingRate", "/fapi/v1/premiumIndex",
-                    "/fapi/v1/fundingInfo", "/fapi/v1/exchangeInfo", "/fapi/v1/ticker/24hr")
-HOST_FUTUROS = "fapi.binance.com"
+RUTAS_PERMITIDAS = D.RUTAS_F1          # Arreglo 218: la misma lista que revisa ClienteBinance.futuros (con /fapi/v1/ping)
+HOST_FUTUROS = D.HOST_FUTUROS
 HOST_HISTORICOS = "data.binance.vision"
 PREFIJO_HISTORICOS = "/data/futures/um/"
 MAX_HORAS_DATOS = 48           # MECÁNICO por delegación de Ángelo 2026-11-16: datos de más de 48 h = sin entradas
@@ -41,9 +41,7 @@ def ruta_permitida(url: str) -> bool:
     return False
 
 
-class RutaNoPermitida(Exception):
-    """Arreglo 208: una llamada de F1 a una ruta fuera de RUTAS_PERMITIDAS. Se lanza ANTES de llamar a la red. No hereda
-    de ErrorDatos a propósito: no es un dato que falló sino un error del programa, y nadie la convierte en aviso."""
+RutaNoPermitida = D.RutaNoPermitida   # Arreglo 218: la misma clase que lanza ClienteBinance.futuros
 
 
 def _url(cliente: Any, ruta: str) -> str:

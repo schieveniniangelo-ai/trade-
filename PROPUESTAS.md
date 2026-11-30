@@ -2163,3 +2163,26 @@ HIPOTESIS.md, riesgo.py, real.py, las reglas de riesgo ni ninguna orden; todo si
   conocida; la descarga guarda la columna y la caché la conserva; caché de antes sin columna; validar pasa los
   intervalos; `cargar` usa fundingInfo y avisa los alternos sin apagar entradas; el ayudante alineado no avisa; tres
   fundingInfo que fallan no apagan nada; moneda no listada = 8 h; el freno del 210 sale idéntico).
+
+### Z2. Arreglo 218: la lista blanca de Futuros se revisa dentro de ClienteBinance.futuros
+- Antes (208) solo `futuros/datos_publicos.py` pasaba por `_pedir`: validar-futuros, backtest (`filtros_futuros`),
+  futuros-capital, `verificar` (`__main__`) y ESTELA llamaban a `ClienteBinance.futuros` sin revisión.
+- `datos.py`: `HOST_FUTUROS`, `RUTAS_F1` (las 7 de siempre más `/fapi/v1/ping`, que usa `verificar`; `/fapi/v1/time` no
+  se usa y no se agregó), `RUTAS_ESTELA` (solo las 5 GET públicas que ESTELA ya usa: topLongShortAccountRatio,
+  topLongShortPositionRatio, globalLongShortAccountRatio, takerlongshortRatio y openInterestHist), `RutaNoPermitida` (no
+  hereda de ErrorDatos) y `ruta_futuros_permitida(url)` (https, host fapi.binance.com y ruta exacta de la lista).
+  `ClienteBinance.futuros` arma la URL final (`url_futuros + ruta`) y la revisa ANTES de pedir nada (también antes de
+  recordar un bloqueo por región).
+- `futuros/datos_publicos.py`: `RUTAS_PERMITIDAS` es `D.RUTAS_F1` y `RutaNoPermitida` es la misma clase; `_pedir` se queda
+  como segunda revisión, más estricta (F1 no puede pedir las rutas de ESTELA). Las pruebas del 208 no cambiaron.
+- `futuros/validar.py` (`cargar_mercado`) y `futuros_capital.py` (`comando`) atrapaban cualquier excepción del
+  exchangeInfo de Futuros y la volvían aviso: ahora dejan pasar `RutaNoPermitida` (un error del programa, nunca un aviso);
+  un bloqueo por región sigue siendo aviso como antes. backtest y `__main__` no la atrapaban.
+- Todo sigue siendo público y sin llaves. data.binance.vision (zips) no pasa por `futuros()`; lo sigue revisando `_pedir`.
+- Prueba: `tests/test_arreglo218_rutas_cliente.py` (25: diez rutas fuera de la lista truenan sin pedir nada, entre ellas
+  órdenes, cuenta, listenKey, /fapi/v1/time y `klines/../order`; cuatro hosts cambiados o http; truena aunque Futuros ya
+  esté marcado como bloqueado; todas las rutas de la lista sí salen; la lista no trae rutas de cuenta ni de órdenes;
+  RUTAS_ESTELA son exactamente las 5 que ESTELA usa en su código; exchangeInfo, klines y fundingRate de Futuros pasan por
+  la revisión; `verificar` pide el ping por ahí; backtest, futuros-capital y validar-futuros no esconden el error;
+  futuros-papel sigue igual con el cliente falso; ESTELA guarda su foto y compara sus 5 columnas con la API por el
+  cliente real).

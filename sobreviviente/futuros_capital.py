@@ -96,6 +96,8 @@ def comando(reg: Reglamento, args, avisar=print) -> int:
     cli = D.ClienteBinance(reg)
     try:
         info = cli.exchange_info("FUTUROS")
+    except D.RutaNoPermitida:               # Arreglo 218: un error del programa, nunca un «no pude leer»
+        raise
     except Exception as e:  # noqa: BLE001 - sin reglas de Futuros no hay tabla, pero se dice claro
         avisar(f"❌ No pude leer las reglas de Binance Futuros ({type(e).__name__}). Sin ellas no hay tabla.")
         return 1
