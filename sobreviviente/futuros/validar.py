@@ -281,6 +281,63 @@ def _entrada(f) -> float:
     return float(e) if e is not None and np.isfinite(e) else float(f["precio_plan"])
 
 
+def _precio_marca_cierre(m: MercadoF1, s: str) -> pd.Series:
+    """Arreglo 220: precio al CIERRE de cada vela de 4 h de `s` (índice = hora de cierre): el de marca y, donde falta,
+    el último precio (como el Arreglo 202)."""
+    piezas = []
+    mk = m.marca4h.get(s)
+    if mk is not None and len(mk) and "close" in mk:
+        piezas.append(pd.Series(mk["close"].to_numpy(float), index=mk.index + DUR).dropna())
+    v = m.velas.get(s)
+    if v is not None and len(v) and "close" in v:
+        piezas.append(pd.Series(v["close"].to_numpy(float), index=v.index + DUR).dropna())
+    if not piezas:
+        return pd.Series(dtype=float)
+    px = piezas[0] if len(piezas) == 1 else piezas[0].combine_first(piezas[1])
+    return px[~px.index.duplicated(keep="first")].sort_index()
+
+
+def curva_mercado(curva: list[tuple[pd.Timestamp, float]], ops: pd.DataFrame, cap0: float,
+                  m: MercadoF1) -> pd.Series:
+    """Arreglo 220 (SOLO EL INFORME): la curva de capital de `simular_cartera` más un punto al cierre de cada vela de
+    4 h con algo abierto, valorado a precio de marca (como backtest.curva_diaria en Spot, que valora a diario):
+
+        capital inicial + ganancias ya cerradas + cantidad × (marca − entrada) de lo abierto (al revés en cortos),
+        menos la comisión de entrada.
+
+    Donde falta la marca se usa el último precio (Arreglo 202). El funding se sigue contando al cerrar. Los puntos de
+    siempre (después de cada cierre) se conservan, así que la caída nunca sale menor que la de solo lo cerrado. No la
+    usan los frenos (C.aplicar_frenos, −15 %) ni las compuertas."""
+    puntos = [(pd.Timestamp(t), 0, k, float(v)) for k, (t, v) in enumerate(curva)]
+    if ops is not None and len(ops):
+        com = ops["comision_pct"].fillna(0.0).to_numpy(float) if "comision_pct" in ops else np.zeros(len(ops))
+        ini = pd.DatetimeIndex(ops["t_decision"])
+        fin = pd.DatetimeIndex(ops["t_salida"])
+        rejilla = pd.date_range(ini.min().ceil("4h"), fin.max(), freq="4h")
+        rejilla = rejilla[[bool(((ini < t) & (fin > t)).any()) for t in rejilla]]
+        cerradas = np.zeros(len(rejilla))
+        abierto = np.zeros(len(rejilla))
+        precios = {}
+        for k, op in enumerate(ops.itertuples(index=False)):
+            cerradas += np.where(rejilla >= fin[k], float(op.ganancia_usdt), 0.0)
+            dentro = (rejilla > ini[k]) & (rejilla < fin[k])
+            if not dentro.any():
+                continue
+            if op.simbolo not in precios:
+                precios[op.simbolo] = _precio_marca_cierre(m, op.simbolo)
+            px = precios[op.simbolo]
+            if px.empty:
+                continue
+            marca = px.reindex(rejilla[dentro], method="ffill").to_numpy(float)
+            entrada = _entrada(op._asdict())
+            signo = 1.0 if op.lado == "LARGO" else -1.0
+            valor = float(op.cantidad) * (signo * (marca - entrada) - entrada * com[k] / 100.0)
+            abierto[dentro] += np.nan_to_num(valor)
+        puntos += [(t, 1, 0, cap0 + c + a) for t, c, a in zip(rejilla, cerradas, abierto)]
+    puntos.sort(key=lambda x: (x[0], x[1], x[2]))
+    return pd.Series([v for *_, v in puntos], index=pd.DatetimeIndex([t for t, *_ in puntos]))
+
+
 def simular_cartera(cands: pd.DataFrame, m: MercadoF1, capital: float | None = None) -> dict[str, Any]:
     """La Cartera F con su capital de papel: frenos, rachas, posiciones, calor, mínimos y pasos reales de Binance.
 
@@ -333,8 +390,11 @@ def simular_cartera(cands: pd.DataFrame, m: MercadoF1, capital: float | None = N
                          "apalancamiento_real": tam.apalancamiento})
     cerrar_hasta(pd.Timestamp.max.tz_localize("UTC"))
     serie = pd.Series([v for _, v in curva], index=pd.DatetimeIndex([t for t, _ in curva])).sort_index()
+    # Arreglo 220: la caída del informe cuenta lo abierto a precio de marca; la de solo lo cerrado queda aparte.
+    mercado = curva_mercado(curva, pd.DataFrame(ops), cap0, m)
     return {"capital_inicial": cap0, "capital_final": float(est["capital"]), "operaciones": len(ops),
-            "caida_max_pct": caida_maxima_pct(serie.values), "detenciones": [str(x) for x in detenciones],
+            "caida_max_pct": caida_maxima_pct(mercado.values),
+            "caida_max_cerrado_pct": caida_maxima_pct(serie.values), "detenciones": [str(x) for x in detenciones],
             "no_caben": len(no_caben), "evaluadas": evaluadas,
             "no_caben_pct": (len(no_caben) / evaluadas * 100.0) if evaluadas else 0.0,
             "razones_no_caben": no_caben[:5], "liquidaciones": liquidaciones, "_ops": pd.DataFrame(ops)}
@@ -716,7 +776,8 @@ def informe(res: ResultadoF1, m: MercadoF1, ruta: Path, commit: str = "") -> str
     k = res.capital
     L += ["", f"## Cartera F con {cfg['capital_papel']} USDT (mínimos y pasos reales)", "",
           f"- Operaciones tomadas: {k.get('operaciones', 0)}; capital final {k.get('capital_final', 0):.2f} USDT; caída "
-          f"máxima {k.get('caida_max_pct', 0):.1f} %; veces que se habría detenido todo (−15 %): "
+          f"máxima {k.get('caida_max_pct', 0):.1f} % (con lo abierto a precio de marca cada 4 h; solo con lo cerrado: "
+          f"{k.get('caida_max_cerrado_pct', k.get('caida_max_pct', 0)):.1f} %); veces que se habría detenido todo (−15 %): "
           f"{len(k.get('detenciones', []))}; liquidaciones: {k.get('liquidaciones', 0)}.",
           f"- Señales que «no caben»: {k.get('no_caben', 0)} de {k.get('evaluadas', 0)} ({k.get('no_caben_pct', 0):.1f} %)."]
     L += ["", "## Cifras usadas (y quién las decidió)", ""] + [f"- {x}" for x in CF.renglones_origen(cfg)]

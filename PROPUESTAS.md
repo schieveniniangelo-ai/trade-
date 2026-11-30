@@ -2199,3 +2199,39 @@ HIPOTESIS.md, riesgo.py, real.py, las reglas de riesgo ni ninguna orden; todo si
   diccionario y por `comando --reiniciar --si`: mensaje sencillo, código 1, nada movido; 2 posiciones antes del «👍»; 1
   posición sin --si y nada movido; 0 posiciones y sin F.json; tres F.json ilegibles se dicen y se archivan igual;
   `comando` sigue igual con la configuración mala). Las del 209 no cambiaron.
+
+### Z4. Arreglo 220: la caída máxima del informe de validar-futuros cuenta lo abierto a precio de marca (solo el informe)
+- Antes `simular_cartera` medía la caída solo con el capital después de cada cierre: un largo 2x que se iba −4 % mientras
+  estaba abierto y luego cerraba en tablas daba 0 %.
+- `futuros/validar.py`: `curva_mercado(curva, ops, cap0, m)` agrega a la curva de siempre un punto al cierre de cada vela
+  de 4 h con algo abierto: capital inicial + ganancias ya cerradas + cantidad × (marca − entrada) de lo abierto (al revés
+  en cortos), menos la comisión de entrada, como `backtest.curva_diaria` en Spot (que valora a diario). La marca sale de
+  `marca4h` (cierre de la vela) y, donde falta, el último precio (como el 202). El funding se sigue contando al cerrar.
+  Los puntos de siempre se conservan, así que esta caída nunca sale menor que la de solo lo cerrado.
+- `simular_cartera` da `caida_max_pct` con esa curva y `caida_max_cerrado_pct` con la de antes; el informe dice las dos
+  («caída máxima X % (con lo abierto a precio de marca cada 4 h; solo con lo cerrado: Y %)»).
+- No cambia (DECISIÓN DE ÁNGELO): `C.aplicar_frenos`, el freno de −15 % de `futuros/config.py` (las detenciones siguen
+  sobre el capital realizado), el p95 del Monte Carlo ni ninguna compuerta. Esta caída no entra en ninguna compuerta, así
+  que no puede cambiar el veredicto de F1.
+- Prueba: `tests/test_arreglo220_caida_a_mercado.py` (10: largo 2x con pérdida abierta que cierra en tablas → caída > 0 %
+  y la de solo cierres 0 %; sin marca o con huecos de marca usa el último precio; la marca manda sobre el último precio;
+  corto con ganancia que crece casi no da caída; ganancia abierta que se devuelve sí es caída; nunca menor que la de solo
+  cierres; capital, operaciones, detenciones y `_ops` idénticos a los de antes; las compuertas no la miran; sin
+  operaciones; el informe dice las dos).
+
+### Z5. Cifras, veredicto de F1 y pendientes
+- Pruebas: 1810 → 1870 en Linux (1869 más 1 saltada en Windows; no corrí nada en Windows): 217 suma 15, 218 suma 25,
+  219 suma 10 y 220 suma 10. Ninguna prueba existente cambió ni se aflojó; el único archivo de pruebas existente que se
+  tocó es el ayudante `tests/apoyo_futuros.py` (Z1: DOGEUSDT cobra cada 4 h en el fundingRate falso).
+- Cobertura del paquete: 93.69 % → 93.93 %; ningún commit bajó la cifra del anterior (93.686 → 93.705 → 93.902 → 93.923
+  → 93.928).
+- Veredicto de F1 con el 220 (validar-futuros corrido el 30 nov 2026 en una copia, con data.binance.vision desde
+  2021-01-01; fapi.binance.com respondió 451 desde la máquina, así que se usaron los pasos y mínimos del 2026-11-16, como
+  prevé el código): **F1 NO PASA, igual que antes**. Las 15 compuertas dan las mismas cifras que VALIDACION_FUTUROS.md del
+  17 nov (126 operaciones, factor 0.93, −0.034R, p95 34.0 %, t −0.27…); solo «escalones» pasa de ❌ a ✅ porque las tablas
+  se verificaron después, no por esta tanda. La caída de la Cartera F con 42.54 USDT pasa de 13.0 % (solo cierres) a
+  14.0 % con lo abierto a precio de marca; veces que se habría detenido todo (−15 %): 0. VALIDACION_FUTUROS.md no se
+  reescribió en el repositorio.
+- DECISIÓN DE ÁNGELO (no se tocó): si el freno de −15 % o la compuerta p95 deben mirar también lo abierto a precio de
+  marca. Con la cifra de arriba, la caída a mercado (14.0 %) queda a 1 punto del freno, más cerca que la de solo cierres.
+- Nada de esto toca dinero ni promete ganancias.
