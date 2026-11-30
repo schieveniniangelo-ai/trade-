@@ -2186,3 +2186,16 @@ HIPOTESIS.md, riesgo.py, real.py, las reglas de riesgo ni ninguna orden; todo si
   la revisión; `verificar` pide el ping por ahí; backtest, futuros-capital y validar-futuros no esconden el error;
   futuros-papel sigue igual con el cliente falso; ESTELA guarda su foto y compara sus 5 columnas con la API por el
   cliente real).
+
+### Z3. Arreglo 219: futuros-papel --reiniciar más claro
+- `futuros/cli.py` (`reiniciar`): si `CF.leer` lanza `ErrorConfigFuturos` (bloque futuros_papel con problemas), ya no
+  truena: imprime el encabezado y «❌ No puedo reiniciar el papel de Futuros: el bloque futuros_papel de reglamento.yaml
+  tiene problemas. No moví nada.» con el detalle, regresa 1 y no mueve nada (como `comando`).
+- `posiciones_abiertas_texto(reg)`: antes de archivar (y también sin --si, en la explicación) dice cuántas posiciones de
+  papel abiertas tiene F y cuáles («⚠️ F tiene 2 posiciones de papel abiertas (SOLUSDT LARGO, XRPUSDT CORTO): se
+  archivan con todo lo demás…»), 0 si no tiene, o que no hay F.json. Si F.json no se puede leer o no trae una lista, lo
+  dice y archiva igual (para eso es el reinicio). Solo lee: no cambia qué se mueve, el candado ni los nombres.
+- Prueba: `tests/test_arreglo219_reiniciar_futuros_claro.py` (10: configuración mala con y sin --si, bloque que no es
+  diccionario y por `comando --reiniciar --si`: mensaje sencillo, código 1, nada movido; 2 posiciones antes del «👍»; 1
+  posición sin --si y nada movido; 0 posiciones y sin F.json; tres F.json ilegibles se dicen y se archivan igual;
+  `comando` sigue igual con la configuración mala). Las del 209 no cambiaron.

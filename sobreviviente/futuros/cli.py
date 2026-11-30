@@ -291,6 +291,27 @@ def candado_futuros(reg: Reglamento):
         f.close()
 
 
+def posiciones_abiertas_texto(reg: Reglamento) -> str:
+    """Arreglo 219: cuántas posiciones de papel abiertas tiene F (y cuáles), para decirlo antes de archivar. Solo lee
+    datos/papel_futuros/F.json (o su copia, como cargar_estado); si no se puede leer, lo dice y no truena."""
+    try:
+        est = AR.leer_json_seguro(C.ruta_estado(reg))
+    except FileNotFoundError:
+        return "F no tiene posiciones de papel abiertas (no hay datos/papel_futuros/F.json)."
+    except AR.ArchivoDanado as e:
+        return f"⚠️ No pude leer F.json para contar sus posiciones abiertas ({e}). Se archiva igual, sin borrar nada."
+    pos = est.get("posiciones", []) if isinstance(est, dict) else None
+    if not isinstance(pos, list):
+        return "⚠️ F.json no trae una lista de posiciones: no pude contarlas. Se archiva igual, sin borrar nada."
+    if not pos:
+        return "F tiene 0 posiciones de papel abiertas."
+    cuales = ", ".join(f"{x.get('simbolo', '?')} {x.get('lado', '?')}" if isinstance(x, dict) else "?" for x in pos)
+    n = len(pos)
+    return (f"⚠️ F tiene {n} {'posición' if n == 1 else 'posiciones'} de papel {'abierta' if n == 1 else 'abiertas'} "
+            f"({cuales}): se {'archiva' if n == 1 else 'archivan'} con todo lo demás y la siguiente corrida arranca sin "
+            f"{'ella' if n == 1 else 'ellas'}. Es papel: no hay nada que cerrar en Binance.")
+
+
 def reiniciar(reg: Reglamento, si: bool = False, ahora: datetime | None = None) -> int:
     """Arreglo 209: empieza el papel de Futuros (F) de cero sin borrar nada, con el patrón de reiniciar-papel.
 
@@ -298,8 +319,16 @@ def reiniciar(reg: Reglamento, si: bool = False, ahora: datetime | None = None) 
     datos/papel_futuros/archivo_<fecha y hora UTC>/, con el candado de futuros-papel. Nunca toca datos/papel/ (Spot),
     datos/real/, datos/cache/ ni salida/. La siguiente corrida crea F con `futuros_papel.capital_papel`. Sin `si` solo
     explica."""
-    cap = float(CF.leer(reg, exigir_activacion=False)["capital_papel"])
+    try:
+        cap = float(CF.leer(reg, exigir_activacion=False)["capital_papel"])
+    except CF.ErrorConfigFuturos as e:              # Arreglo 219: como en `comando`, sin tronar
+        print(ENCABEZADO)
+        print("❌ No puedo reiniciar el papel de Futuros: el bloque futuros_papel de reglamento.yaml tiene problemas. "
+              "No moví nada.")
+        print(f"   {e}")
+        return 1
     if not si:
+        print(posiciones_abiertas_texto(reg))       # Arreglo 219
         print("futuros-papel --reiniciar empieza el papel de Futuros (F) de cero: mueve todo datos/papel_futuros/ a "
               "datos/papel_futuros/archivo_<fecha UTC>/ (no borra nada) y la siguiente corrida arranca F con "
               f"{cap:g} USDT (futuros_papel.capital_papel).\n"
@@ -314,6 +343,7 @@ def reiniciar(reg: Reglamento, si: bool = False, ahora: datetime | None = None) 
                 print("👍 datos/papel_futuros/ ya está vacío: no había nada que archivar. La siguiente corrida arranca "
                       "de cero.")
                 return 0
+            print(posiciones_abiertas_texto(reg))   # Arreglo 219: antes de archivar
             u = (ahora or datetime.now(timezone.utc)).astimezone(timezone.utc)
             destino = carpeta / f"archivo_{u:%Y-%m-%d_%H%M%S}Z"
             n = 1
