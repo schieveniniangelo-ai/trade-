@@ -153,7 +153,8 @@ def _huecos_moneda(s: str, v: pd.DataFrame, m1: pd.DataFrame, f: pd.Series, clie
         en_medio[tipo] = [x for x in faltan if llegaron and llegaron[0] < x < llegaron[-1]]
     return {"velas": DP.huecos_velas(v.index, DUR),
             "marca": DP.huecos_velas(m1.index if not m1.empty else None, pd.Timedelta(hours=1)),
-            "funding": DP.huecos_funding(f), "meses": meses, "meses_en_medio": en_medio,
+            "funding": DP.huecos_funding(f, (getattr(cliente, "intervalos_funding", None) or {}).get(s)),
+            "meses": meses, "meses_en_medio": en_medio,
             "meses_usados": {tipo: list(ms) for (sim, tipo), ms in (getattr(cliente, "meses_usados", {}) or {}).items()
                              if sim == s}}
 

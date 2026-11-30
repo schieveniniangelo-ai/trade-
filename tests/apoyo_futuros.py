@@ -84,11 +84,13 @@ class ClienteFalso(D.ClienteBinance):
         if ruta in ("/fapi/v1/klines", "/fapi/v1/markPriceKlines"):
             return Respuesta(200, self._velas(s, params["interval"], int(params["startTime"]), int(params["limit"])))
         if ruta == "/fapi/v1/fundingRate":
-            t = int(params["startTime"]) // (8 * MS["1h"]) * (8 * MS["1h"]) + 8 * MS["1h"]
+            # Arreglo 217: DOGEUSDT cobra cada 4 h, como dice el fundingInfo de abajo; las demás, cada 8 h.
+            paso = (4 if s == "DOGEUSDT" else 8) * MS["1h"]
+            t = int(params["startTime"]) // paso * paso + paso
             filas = []
             while t <= self.fin_ms and len(filas) < int(params["limit"]):
                 filas.append({"symbol": s, "fundingTime": t, "fundingRate": "0.00010000"})
-                t += 8 * MS["1h"]
+                t += paso
             return Respuesta(200, filas)
         if ruta == "/fapi/v1/premiumIndex":
             return Respuesta(200, {"symbol": s, "markPrice": str(precio(s, self.fin_ms)), "lastFundingRate": "0.0001",

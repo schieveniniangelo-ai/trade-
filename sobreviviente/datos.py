@@ -276,11 +276,15 @@ class ClienteBinance:
                 continue
             if not str(df.iloc[0, 0]).isdigit():
                 df = df.iloc[1:]
-            partes.append(df.iloc[:, [0, 2]].astype(float))
+            # Arreglo 217: la columna 1 (funding_interval_hours) es el intervalo de cada cobro; se guarda aparte.
+            iv = pd.to_numeric(df.iloc[:, 1], errors="coerce") if df.shape[1] > 2 else pd.Series(np.nan, index=df.index)
+            partes.append(pd.concat([df.iloc[:, [0, 2]].astype(float), iv.rename("intervalo_h")], axis=1))
         if not partes:
             return pd.Series(dtype=float)
         x = pd.concat(partes)
         idx = pd.to_datetime(x.iloc[:, 0].astype("int64"), unit="ms", utc=True)
+        iv = pd.Series(x["intervalo_h"].to_numpy(float), index=idx).sort_index()
+        self.__dict__.setdefault("intervalos_funding_bajados", {})[simbolo] = iv[~iv.index.duplicated()]
         return pd.Series(x.iloc[:, 1].values, index=idx).sort_index().loc[lambda s: ~s.index.duplicated()]
 
     def funding_api(self, simbolo: str, inicio_ms: int) -> pd.Series:
@@ -466,20 +470,29 @@ def actualizar_futuros(cliente: ClienteBinance, simbolo: str, intervalo: str, in
     velas = _completar(cliente, simbolo, f"velas {intervalo}", archivo, leer(archivo), pedidos,
                        lambda ms: cliente.velas_futuros_historicas(simbolo, intervalo, ms), _juntar_velas(archivo))
     funding = pd.Series(dtype=float)
+    intervalos = pd.Series(dtype=float)        # Arreglo 217: funding_interval_hours de cada cobro (NaN = no se sabe)
     if archivo_f.exists():
         x = pd.read_csv(archivo_f, index_col=0, compression="gzip")
         x.index = pd.to_datetime(x.index, utc=True, format="ISO8601")
         funding = x.iloc[:, 0]
+        if "intervalo_h" in x.columns:          # una caché de antes del 217 no la trae
+            intervalos = pd.to_numeric(x["intervalo_h"], errors="coerce")
 
     def juntar_f(viejo: pd.Series, nuevo: pd.Series) -> pd.Series:
+        nonlocal intervalos
         f = pd.concat([viejo, nuevo]) if not viejo.empty else nuevo
         f = f[~f.index.duplicated(keep="last")].sort_index()
+        iv_nuevo = cliente.__dict__.get("intervalos_funding_bajados", {}).pop(simbolo, pd.Series(dtype=float))
+        iv = pd.concat([intervalos, iv_nuevo]) if not intervalos.empty else iv_nuevo
+        intervalos = iv[~iv.index.duplicated(keep="last")].reindex(f.index)
         archivo_f.parent.mkdir(parents=True, exist_ok=True)
-        f.rename("funding").to_csv(archivo_f, compression="gzip")
+        pd.DataFrame({"funding": f, "intervalo_h": intervalos}).to_csv(archivo_f, compression="gzip")
         return f
 
     funding = _completar(cliente, simbolo, "funding", archivo_f, funding, pedidos,
                          lambda ms: cliente.funding_historico(simbolo, ms), juntar_f)
+    iv = intervalos.reindex(funding.index) if not intervalos.empty else pd.Series(np.nan, index=funding.index)
+    cliente.__dict__.setdefault("intervalos_funding", {})[simbolo] = iv
     return velas, funding
 
 

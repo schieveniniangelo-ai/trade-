@@ -2133,3 +2133,33 @@ riesgo.py, las reglas de riesgo, parámetros ni HIPOTESIS.md; no agrega llaves n
 - Cobertura del paquete: 93.66 % → 93.69 %; ningún commit bajó la cifra del anterior (93.658 → 93.658 → 93.673 →
   93.686).
 - Nada de esto toca dinero ni promete ganancias.
+
+## Z. Tanda 217–220 (30 nov 2026: funding con el intervalo de Binance, lista blanca en el cliente, reinicio de F más claro, caída a precio de marca)
+
+Arranca en b5db094 con 1810 pruebas en Linux y 93.69 % de cobertura del paquete. Nada toca reglamento.yaml,
+HIPOTESIS.md, riesgo.py, real.py, las reglas de riesgo ni ninguna orden; todo sigue siendo público y sin llaves.
+
+### Z1. Arreglo 217: los cobros de funding que faltan se cuentan con el intervalo que dice Binance (solo avisos)
+- Antes `huecos_funding` adivinaba el intervalo por las separaciones (207): en una serie de cada 4 h a la que le faltan
+  cobros alternos, las separaciones de 8 h seguidas parecían un tramo de 8 h y el aviso decía 0 faltantes.
+- `datos.py`: `funding_historico` ya no tira la columna 1 de los zips (`funding_interval_hours`): la anota en
+  `cliente.intervalos_funding_bajados[símbolo]`; `actualizar_futuros` la guarda en la caché
+  `futuros/funding/<SÍMBOLO>.csv.gz` como segunda columna `intervalo_h` (la primera sigue siendo `funding`) y deja la
+  serie por cobro en `cliente.intervalos_funding[símbolo]`. Una caché de antes del 217 (sin la columna) da NaN.
+- `futuros/datos_publicos.py`: `huecos_funding(serie, intervalos=None)` acepta un número (fundingInfo) o una serie por
+  cobro; cada separación se cuenta con el intervalo del cobro que la cierra y lo que no se sabe (NaN, o un valor que no
+  es 1/2/4/8) sigue con los tramos del 207. `intervalos_funding_api` pide `/fapi/v1/fundingInfo` una vez en `cargar`
+  (fuera del `try` que apaga entradas): las monedas que no aparecen cobran cada 8 h (así lo documenta Binance); si no
+  contesta o contesta algo raro, None y se cuenta como el 207. `validar._huecos_moneda` pasa los intervalos de la
+  descarga.
+- No cambia: `freno_huecos` (210), `entradas_ok`, `intervalo_funding`, `funding_por_8h` ni nada de lo que frena.
+- Ojo (solo avisos): fundingInfo da el intervalo de HOY; si una moneda cambió de 8 a 4 h dentro de los 10 días del papel,
+  sus separaciones viejas de 8 h salen como 1 faltante cada una. En el histórico no pasa (cada cobro trae su intervalo).
+- Ayudante de pruebas: `tests/apoyo_futuros.py` (`ClienteFalso`) decía en fundingInfo que DOGEUSDT cobra cada 4 h pero
+  su `/fapi/v1/fundingRate` le daba cobros cada 8 h; ahora DOGEUSDT da cobros cada 4 h (las demás, cada 8 h). Ninguna
+  prueba existente cambió ni se aflojó.
+- Prueba: `tests/test_arreglo217_funding_intervalo_real.py` (15: la serie de 4 h con 4 cobros alternos faltantes dice 4
+  con el número y con la serie por cobro; NaN, 3 h o un texto siguen como el 207; cambio de 8 a 4 h con la columna; mitad
+  conocida; la descarga guarda la columna y la caché la conserva; caché de antes sin columna; validar pasa los
+  intervalos; `cargar` usa fundingInfo y avisa los alternos sin apagar entradas; el ayudante alineado no avisa; tres
+  fundingInfo que fallan no apagan nada; moneda no listada = 8 h; el freno del 210 sale idéntico).

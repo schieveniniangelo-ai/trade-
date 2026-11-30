@@ -130,6 +130,17 @@ def info_funding(cliente: D.ClienteBinance) -> dict[str, dict[str, Any]]:
     return out
 
 
+def intervalos_funding_api(cliente: D.ClienteBinance, monedas: list[str]) -> dict[str, int] | None:
+    """Arreglo 217 (solo avisos): el intervalo de cobro de hoy de cada moneda según /fapi/v1/fundingInfo. Binance solo
+    lista las monedas con ajustes; las demás cobran cada 8 h. None si no contesta o contesta algo raro: entonces los
+    huecos se cuentan como el 207. Nunca apaga entradas."""
+    try:
+        info = info_funding(cliente)
+        return {s: int(info[s]["intervalo_h"]) if s in info else 8 for s in monedas}
+    except (D.ErrorDatos, TypeError, KeyError, ValueError, AttributeError):
+        return None
+
+
 def volumen_mediano_30d(diarias: pd.DataFrame) -> float:
     """Mediana del volumen en USDT de los últimos 30 días cerrados del perpetuo (klines diarias)."""
     if diarias is None or diarias.empty:
@@ -194,13 +205,36 @@ def _tramos_funding(redondeo: list[float]) -> tuple[list[float], list[tuple[int,
     return [float(x) for x in por_sep], tramos
 
 
-def huecos_funding(serie: pd.Series) -> dict[str, Any]:
+def _intervalos_conocidos(intervalos: Any, horas: pd.DatetimeIndex) -> np.ndarray:
+    """Arreglo 217: el intervalo (h) que Binance dice para cada cobro de `horas`; NaN donde no se sabe. `intervalos`:
+    un número (el de /fapi/v1/fundingInfo para toda la ventana) o una serie por cobro (funding_interval_hours de los
+    zips). Solo valen 1, 2, 4 u 8 h."""
+    if intervalos is None:
+        return np.full(len(horas), np.nan)
+    if isinstance(intervalos, pd.Series):
+        s = pd.to_numeric(intervalos, errors="coerce")
+        s.index = pd.DatetimeIndex(s.index).floor("s")
+        v = s[~s.index.duplicated(keep="last")].reindex(horas).to_numpy(float)
+    else:
+        try:
+            v = np.full(len(horas), float(intervalos))
+        except (TypeError, ValueError):
+            return np.full(len(horas), np.nan)
+    return np.where(np.isin(v, np.array(D.INTERVALOS_FUNDING_H, dtype=float)), v, np.nan)
+
+
+def huecos_funding(serie: pd.Series, intervalos: Any = None) -> dict[str, Any]:
     """Arreglo 203 (solo informa): cobros de funding esperados contra los recibidos.
 
     Arreglo 207: el intervalo se mide POR TRAMOS (cuando cambia la separación normal entre cobros, ver
     `_tramos_funding`), redondeado a 1, 2, 4 u 8 h como `D.intervalo_funding` (sin pedir /fapi/v1/fundingInfo), y cada
     hueco se cuenta con el intervalo de su tramo: una separación de k intervalos = k − 1 cobros faltantes.
-    `intervalo_h` es el del último tramo y `tramos` dice desde cuándo rige cada uno."""
+    `intervalo_h` es el del último tramo y `tramos` dice desde cuándo rige cada uno.
+
+    Arreglo 217: con `intervalos` (un número de /fapi/v1/fundingInfo o la serie funding_interval_hours de los zips) ya
+    no se adivina: cada separación se cuenta con el intervalo del cobro que la cierra. Lo que no se sabe (NaN, cachés de
+    antes del 217) sigue con el tramo del 207. Así, cobros alternos que faltan en una serie de 4 h ya no parecen un
+    tramo de 8 h. Solo avisa."""
     vacio = {"esperados": 0, "recibidos": 0, "faltan": 0, "intervalo_h": None, "desde": None, "hasta": None,
              "tramos": []}
     if serie is None or len(serie) == 0:
@@ -212,6 +246,10 @@ def huecos_funding(serie: pd.Series) -> dict[str, Any]:
     opciones = np.array(D.INTERVALOS_FUNDING_H, dtype=float)
     redondeo = [float(opciones[np.argmin(np.abs(opciones - min(x, 8.0)))]) for x in dif]
     por_sep, tramos = _tramos_funding(redondeo)
+    conocidos = _intervalos_conocidos(intervalos, horas)[1:]        # el del cobro que cierra cada separación
+    if np.isfinite(conocidos).any():                                 # Arreglo 217: el intervalo de Binance manda
+        por_sep = [float(c) if np.isfinite(c) else g for c, g in zip(conocidos, por_sep)]
+        tramos = [(k, v) for k, v in enumerate(por_sep) if k == 0 or v != por_sep[k - 1]]
     faltan, desde, hasta = 0, None, None
     for k, x in enumerate(dif):
         iv = por_sep[k]
@@ -345,10 +383,11 @@ def cargar(cliente: D.ClienteBinance, cfg: dict[str, Any], ahora: datetime | Non
             out.entradas_ok = False
             out.avisos.append(f"⚠️ Los datos de {s} tienen {h:.0f} h de atraso (más de {MAX_HORAS_DATOS} h): "
                               f"hoy F1 no tiene entradas.")
+    iv_funding = intervalos_funding_api(cliente, cfg["monedas"]) or {}    # Arreglo 217: solo para los avisos
     for s in cfg["monedas"]:      # Arreglo 203: huecos de en medio. Solo avisan: no tocan entradas_ok
         mk = out.marca.get(s)
         out.huecos[s] = {"velas": huecos_velas(out.velas[s].index, timedelta(hours=4)),
                          "marca": huecos_velas(mk.index if mk is not None else None, timedelta(hours=4)),
-                         "funding": huecos_funding(out.funding.get(s))}
+                         "funding": huecos_funding(out.funding.get(s), iv_funding.get(s))}
         out.avisos.extend(texto_huecos(s, out.huecos[s]))
     return out
